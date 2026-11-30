@@ -1,0 +1,49 @@
+name: ios-device
+
+# Unsigned device build -> PhoneBox.ipa, to be signed and installed with Sideloadly / AltStore.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  device:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios/PhoneBox
+        run: xcodegen generate
+
+      - name: Build for device (unsigned)
+        working-directory: ios/PhoneBox
+        run: |
+          xcodebuild \
+            -project PhoneBox.xcodeproj \
+            -scheme PhoneBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package the IPA
+        working-directory: ios/PhoneBox
+        run: |
+          set -eu
+          app="build/Build/Products/Release-iphoneos/PhoneBox.app"
+          test -f "$app/www/index.html"
+          rm -rf Payload && mkdir Payload && cp -R "$app" Payload/
+          zip -qr PhoneBox.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneBox-ipa
+          path: ios/PhoneBox/PhoneBox.ipa
