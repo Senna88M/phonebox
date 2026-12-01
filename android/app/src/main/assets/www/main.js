@@ -2324,7 +2324,7 @@ export function requestBack(rule) {
 /** Seconds of no touch after which this page goes home (0 = stay). */
 const idleLimit = () => pages[curPage]?.idleSec ?? dsp().idleReturnSec ?? 90;
 function idleDue() {
-  if (pagePaused) return false;
+  if (pagePaused || stayAwake()) return false; // "Stay awake while charging" also keeps the page where it is
   const idle = idleLimit();
   if (!(idle > 0)) return false;
   const maxHold = (dsp().holdMaxMin ?? 30) * 60_000;
@@ -3234,7 +3234,7 @@ export function applyBurnIn() {
     root.setProperty('--night-y', `${ny}vmin`);
   }
   const after = Math.max(0, Math.floor(+d.idleDimMin || 0)) * 60_000;
-  const dim = after > 0 && !PREVIEW && !nightOn && $('approval').hidden
+  const dim = after > 0 && !stayAwake() && !PREVIEW && !nightOn && $('approval').hidden
     && Date.now() - Math.max(lastTouch, lastNav, lastWake) > after;
   if (dim !== dimmed) {
     dimmed = dim;

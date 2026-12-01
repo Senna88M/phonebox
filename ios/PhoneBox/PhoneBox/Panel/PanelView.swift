@@ -41,6 +41,8 @@ struct PanelView: UIViewRepresentable {
         private var resumeObserver: NSObjectProtocol?
         private var powerObservers: [NSObjectProtocol] = []
         private let voice = VoiceEngine()
+        private var lastChargingAt = Date.distantPast
+        private var powerTimer: Timer?
         private var charging = true
 
         init(
@@ -117,6 +119,9 @@ struct PanelView: UIViewRepresentable {
         func shutdown() {
             if let resumeObserver { NotificationCenter.default.removeObserver(resumeObserver) }
             powerObservers.forEach { NotificationCenter.default.removeObserver($0) }
+            powerTimer?.invalidate()
+            powerTimer = nil
+            UIApplication.shared.isIdleTimerDisabled = false
             powerObservers = []
             resumeObserver = nil
             usb.stop()
@@ -152,13 +157,27 @@ struct PanelView: UIViewRepresentable {
         // The panel's eco mode: tell it when the phone is unplugged (and Low Power Mode), so it can do less.
         private func pushPower() {
             let d = UIDevice.current
-            let charging = d.batteryState == .charging || d.batteryState == .full
+            let charging = isCharging()
             let level = d.batteryLevel < 0 ? -1 : Int(d.batteryLevel * 100)
             let low = ProcessInfo.processInfo.isLowPowerModeEnabled
             webView?.evaluateJavaScript("window.__pbPower&&window.__pbPower(\(charging),\(level),\(low))")
             pushStay()
             self.charging = charging
             updateVoice()
+            applyIdleTimer()
+        }
+
+        /// Plugged in. "Optimized charging" holds the battery near 80% and can report "unplugged" while the cable is
+        /// still in: just after charging, at 78% or more, that still counts as plugged in (for 20 minutes at a time).
+        private func isCharging() -> Bool {
+            let d = UIDevice.current
+            if d.batteryState == .charging || d.batteryState == .full { lastChargingAt = Date(); return true }
+            return d.batteryLevel >= 0.78 && Date().timeIntervalSince(lastChargingAt) < 20 * 60
+        }
+
+        /// "Stay awake while charging": the phone does not auto-lock (its lock-screen clock) while it charges.
+        private func applyIdleTimer() {
+            UIApplication.shared.isIdleTimerDisabled = charging && UserDefaults.standard.bool(forKey: "stayAwakeCharging")
         }
 
         /// "Hey Jarvis" listens only while the phone charges (and the app is open); the mic button works anyway.
@@ -179,8 +198,9 @@ struct PanelView: UIViewRepresentable {
 
         private func startPower() {
             UIDevice.current.isBatteryMonitoringEnabled = true
+            powerTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.pushPower() } // a smart-charging pause ends without any notification
             let names: [Notification.Name] = [UIDevice.batteryStateDidChangeNotification, UIDevice.batteryLevelDidChangeNotification, .NSProcessInfoPowerStateDidChange]
-            powerObservers = [NotificationCenter.default.addObserver(forName: .phoneboxStayAwakeChanged, object: nil, queue: .main) { [weak self] _ in self?.pushStay() },
+            powerObservers = [NotificationCenter.default.addObserver(forName: .phoneboxStayAwakeChanged, object: nil, queue: .main) { [weak self] _ in self?.pushPower() },
                               NotificationCenter.default.addObserver(forName: .phoneboxVoiceChanged, object: nil, queue: .main) { [weak self] _ in self?.updateVoice() },
                               NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.updateVoice() },
                               NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.voice.setWakeEnabled(false) }]

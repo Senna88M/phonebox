@@ -1,4 +1,4 @@
-import { h, media, mediaPosMs, mediaHtml, api, haptic } from '../main.js';
+import { h, media, mediaPosMs, mediaHtml, api, haptic, cfg } from '../main.js';
 import { W } from '../registry.js';
 
 // ---------------------------------------------------------------- Home Assistant (iOS app, standalone)
@@ -114,9 +114,9 @@ function lightRow(def) {
   const bVal = h('span', 'deck-value', ''), kVal = h('span', 'deck-value', '');
   const bIn = slider(), kIn = slider('k');
   bIn.min = 1; bIn.max = 100; bIn.step = 1;
-  const kRow = h('div', 'ha-line', h('small', 'deck-caption', 'Warmth'), kVal);
+  const kRow = h('div', 'ha-srow', h('small', 'deck-caption', 'Warmth'), kIn, kVal);
   const row = h('div', 'deck-channel ha-light', h('div', 'ha-head', name, sw),
-    h('div', 'ha-line', h('small', 'deck-caption', 'Brightness'), bVal), bIn, kRow, kIn);
+    h('div', 'ha-srow', h('small', 'deck-caption', 'Brightness'), bIn, bVal), kRow);
   let on = false;
   sw.onclick = () => { on = !on; svc('light', on ? 'turn_on' : 'turn_off', { entity_id: def.id }); kick(); };
   const sendB = throttled((v) => svc('light', 'turn_on', { entity_id: def.id, brightness_pct: +v }));
@@ -134,7 +134,7 @@ function lightRow(def) {
     sw.setAttribute('aria-pressed', on);
     if (idle(bIn)) { bIn.value = Math.max(1, pct(l.b)); paint(bIn); bVal.textContent = on ? pct(l.b) + '%' : '—'; }
     const ct = (l.modes || []).includes('color_temp') && l.mn && l.mx;
-    kRow.hidden = kIn.hidden = !ct;
+    kRow.hidden = !ct;
     if (ct && idle(kIn)) {
       setRange(kIn, l.mn, l.mx, 50, l.k || l.mn);
       kIn.style.setProperty('--g', kGradient(l.mn, l.mx));
@@ -177,11 +177,11 @@ W.hagroup = {
     const bVal = h('span', 'deck-value', ''), kVal = h('span', 'deck-value', '');
     const bIn = slider(), kIn = slider('k');
     bIn.min = 1; bIn.max = 100; bIn.step = 1;
-    const kRow = h('div', 'ha-line', h('small', 'deck-caption', 'Warmth'), kVal);
+    const kRow = h('div', 'ha-srow', h('small', 'deck-caption', 'Warmth'), kIn, kVal);
     const more = h('button', 'mini-btn', 'Each lamp ›');
     const msg = h('div', 'empty');
     const body = h('div', 'ha-group', h('div', 'ha-head', h('div', 'ha-glab', h('b', 'deck-channel-name', 'All lights'), count), sw),
-      h('div', 'ha-line', h('small', 'deck-caption', 'Brightness'), bVal), bIn, kRow, kIn);
+      h('div', 'ha-srow', h('small', 'deck-caption', 'Brightness'), bIn, bVal), kRow);
     box.append(h('div', 'w-title', 'Lights', more), body, msg);
     const ids = LIGHTS.map((l) => l.id);
     sw.onclick = () => { svc('light', S.l.some((l) => l.s === 'on') ? 'turn_off' : 'turn_on', { entity_id: ids }); kick(); };
@@ -212,7 +212,7 @@ W.hagroup = {
         bIn.value = Math.max(1, avg); paint(bIn); bVal.textContent = on.length ? avg + '%' : '—';
       }
       const ct = S.l.filter((l) => (l.modes || []).includes('color_temp') && l.mn && l.mx);
-      kRow.hidden = kIn.hidden = !ct.length;
+      kRow.hidden = !ct.length;
       if (ct.length && idle(kIn)) {
         const mn = Math.max(...ct.map((l) => l.mn)), mx = Math.min(...ct.map((l) => l.mx));
         const ks = ct.filter((l) => l.s === 'on' && l.k).map((l) => l.k);
@@ -494,11 +494,11 @@ W.haac = {
     const modeBtns = { off: h('button', 'deck-button ha-mini', 'Off'), cool: h('button', 'deck-button ha-mini', 'Cool'), heat: h('button', 'deck-button ha-mini', 'Heat') };
     const auto = h('button', 'deck-button ha-sw', 'Auto');
     const tVal = h('span', 'deck-value', ''), tIn = slider();
-    const fans = h('div', 'ha-opts');
+    const fans = h('div', 'ha-opts ha-fans');
     const msg = h('div', 'empty');
     const body = h('div', 'ha-ac', h('div', 'ha-head', h('div', 'ha-glab', cur, sub), auto),
       h('div', 'ha-opts', ...Object.values(modeBtns)),
-      h('div', 'ha-line', h('small', 'deck-caption', 'Target'), tVal), tIn, fans);
+      h('div', 'ha-srow', h('small', 'deck-caption', 'Target'), tIn, tVal), fans);
     box.append(h('div', 'w-title', 'Airco'), body, msg);
     const a = () => S.ac || {};
     const setTarget = throttled((v) => { svc('input_number', 'set_value', { entity_id: 'input_number.ac_target_temperature', value: +v }); if (a().auto !== 'on' && a().s !== 'off') svc('climate', 'set_temperature', { entity_id: AC, temperature: +v }); });
@@ -551,6 +551,7 @@ W.hawake = {
 // The page these widgets live on, added after the pages designed on the PC so it also exists with the PC off.
 export function localPages() {
   if (!window.__phoneboxIOS) return [];
+  if ((cfg.pages || []).some((p) => (p.widgets || []).some((w) => /^(hagroup|halights|haac|haprinter|hawake|pcscreen|pcpanel)$/.test(w.type)))) return []; // set up in the PC editor
   return [
     { id: 'ha-home', title: 'Home control', icon: '💡', enabled: true, widgets: [
       { id: 'ha-group', type: 'hagroup', x: 0, y: 0, w: 12, h: 2, options: {} },
