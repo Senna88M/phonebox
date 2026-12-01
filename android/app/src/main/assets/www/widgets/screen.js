@@ -17,7 +17,10 @@ function openScreen() {
   const el = h('div', 'pbs', frame, x, safari);
   document.body.append(el);
   const close = () => { window.removeEventListener('message', onMsg); frame.src = 'about:blank'; el.remove(); };
-  const onMsg = (e) => { if (e.data && e.data.pbscreen === 'close') close(); };
+  const onMsg = (e) => {
+    if (e.data && e.data.pbscreen === 'close') close();
+    if (e.data && e.data.pbscreen === 'bar') el.classList.toggle('pbs-hide', !e.data.on); // hidden together with the page's toolbar
+  };
   window.addEventListener('message', onMsg);
   x.onclick = close;
   safari.onclick = () => window.open(url());
