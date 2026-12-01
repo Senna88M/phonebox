@@ -17,12 +17,14 @@ namespace PhoneBox.Agent;
 /// the card so the user can see what they would allow from then on.</param>
 /// <param name="HighRisk">The agent judged this request a high-risk write (see ClaudeHook.IsHighRisk);
 /// the phone asks for a second tap before allowing such a card.</param>
+/// <param name="Multi">For a question: more than one choice can be picked (AskUserQuestion's multiSelect); the answer is the
+/// picked choices (and a typed one) joined with ", ", the shape Claude Code expects back.</param>
 /// <param name="Reply">A question that is a reply to a finished Claude Code turn (Reply from the phone): besides the
 /// typed answer it takes "skip" (Done), which ends the turn at once, and the phone does not point to the terminal.</param>
 public sealed record Approval(string Id, string Source, string Session, string Project, string Cwd, string Tool, string Detail,
     string? Description, long CreatedAt, long ExpiresAt, string Kind = "permission",
     ApprovalOption[]? Options = null, bool Custom = false, bool Always = false,
-    long AlwaysNotBefore = 0, string? AlwaysPattern = null, bool HighRisk = false, bool Reply = false);
+    long AlwaysNotBefore = 0, string? AlwaysPattern = null, bool HighRisk = false, bool Reply = false, bool Multi = false);
 
 /// <summary>One answer an agent question can be answered with.</summary>
 public sealed record ApprovalOption(string Value, string Label, string? Description);
@@ -126,10 +128,12 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log)
             // answer is trimmed and capped for the reply
             string Typed(string s) { var t = s.Trim(); return t.Length > 500 ? t[..500] : t; }
             if (decision == "skip" && a.Options is not { Length: > 0 } && !a.Custom) result = "skip";
+            else if (decision == "answer" && a.Multi && a.Options is { Length: > 0 } mopts && MultiAnswer(raw, mopts, a.Custom) is { } multi)
+                result = multi;
             else if (decision == "answer" && raw.Length > 0
                 && a.Options is { Length: > 0 } opts && Array.Find(opts, o => o.Value == raw) is { } hit)
                 result = hit.Value;
-            else if (decision == "answer" && a.Custom && Typed(raw) is { Length: > 0 } typed)
+            else if (decision == "answer" && a.Custom && !a.Multi && Typed(raw) is { Length: > 0 } typed)
                 result = typed; // a typed answer — also one that is not among the card's choices; blank is no answer
             else result = null;
         }
@@ -158,14 +162,15 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log)
     /// now instead of at their expiry. With a tool and detail, only the card for that request; without, every card of
     /// the session, except the cards titled <paramref name="exceptTool"/>. Returns how many cards were withdrawn.
     /// </summary>
-    public int Withdraw(string source, string session, string? tool = null, string? detail = null, string? exceptTool = null)
+    public int Withdraw(string source, string session, string? tool = null, string? detail = null, string? exceptTool = null,
+        IReadOnlyCollection<string>? anyDetail = null)
     {
         var n = 0;
         foreach (var p in _pending.Values)
         {
             var a = p.Approval;
             if (a.Source != source || a.Session != session) continue;
-            if (tool is not null && (a.Tool != tool || a.Detail != detail)) continue;
+            if (tool is not null && (a.Tool != tool || (anyDetail is null ? a.Detail != detail : !anyDetail.Contains(a.Detail)))) continue;
             if (exceptTool is not null && a.Tool == exceptTool) continue;
             // AskAsync wakes with no decision, drops the pending entry and tells the phone (approval-done)
             if (!p.Decision.TrySetResult(null)) continue;
@@ -173,6 +178,25 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log)
             log.LogInformation("approval {Id}: answered on the computer, removed from the phone", a.Id);
         }
         return n;
+    }
+
+    /// <summary>
+    /// The answer of a multi-select question: the picked choices (each exactly as offered, newline separated by the phone)
+    /// plus one typed answer when the card takes one, joined with ", ". Null for anything that is not this card's choices.
+    /// </summary>
+    internal static string? MultiAnswer(string raw, ApprovalOption[] options, bool custom)
+    {
+        var picked = new List<string>();
+        string? typed = null;
+        foreach (var piece in raw.Split('\n'))
+        {
+            if (piece.Length == 0) continue;
+            if (Array.Find(options, o => o.Value == piece) is { } hit) { if (!picked.Contains(hit.Value)) picked.Add(hit.Value); }
+            else if (custom && typed is null && piece.Trim() is { Length: > 0 } t) typed = t.Length > 500 ? t[..500] : t;
+            else return null;
+        }
+        if (typed is not null) picked.Add(typed);
+        return picked.Count == 0 ? null : string.Join(", ", picked);
     }
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();

@@ -213,7 +213,8 @@ public sealed class ClaudeQuestionAnswerTests : IDisposable
     {
         var log = new ListLogger();
         var store = Store(log);
-        var two = """{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"B?","options":[{"label":"y"}]}]}""";
+        // five questions: more than AskUserQuestion's four, so not a shape the phone answers
+        var two = """{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"B?","options":[{"label":"y"}]},{"question":"C?","options":[{"label":"z"}]},{"question":"D?","options":[{"label":"w"}]},{"question":"E?","options":[{"label":"v"}]}]}""";
         var asking = ClaudeHook.HandleAsync(Request(two), Config(answerQuestions: true), store, Sessions(), CancellationToken.None);
         var card = await CardAsync(store);
         Assert.Null(card.Options);

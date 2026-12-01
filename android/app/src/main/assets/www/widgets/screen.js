@@ -1,0 +1,46 @@
+import { h, haptic } from '../main.js';
+import { W } from '../registry.js';
+
+// ---------------------------------------------------------------- PC screen (iOS app)
+// Mirrors one of the PC's monitors with touch control: the PC runs tools/screenshare (screenshare.py, a PIN on its own
+// page) and the panel shows its page full screen. Needs the PC on; nothing else is sent anywhere.
+const KEY = 'pb.screen.url';
+const url = () => localStorage.getItem(KEY) || 'http://192.168.1.210:8790/';
+
+function openScreen() {
+  const frame = h('iframe', 'pbs-frame');
+  frame.src = url();
+  const x = h('button', 'pbs-x', '✕');
+  x.setAttribute('aria-label', 'Close PC screen');
+  const safari = h('button', 'pbs-safari', 'Open in Safari');
+  const el = h('div', 'pbs', frame, x, safari);
+  document.body.append(el);
+  const close = () => { window.removeEventListener('message', onMsg); frame.src = 'about:blank'; el.remove(); };
+  const onMsg = (e) => { if (e.data && e.data.pbscreen === 'close') close(); };
+  window.addEventListener('message', onMsg);
+  x.onclick = close;
+  safari.onclick = () => window.open(url());
+}
+
+function editAddress(cap) {
+  const input = h('input', 'pbs-addr');
+  input.value = url();
+  const ok = h('button', 'deck-button ha-mini', 'Save');
+  const box = h('div', 'ha-sheet', h('div', 'ha-sheet-in', h('div', 'w-title', 'PC screen address'), input, ok));
+  document.body.append(box);
+  ok.onclick = () => { localStorage.setItem(KEY, input.value.trim()); cap.textContent = url().replace(/^https?:\/\//, ''); box.remove(); };
+  box.onclick = (e) => { if (e.target === box) box.remove(); };
+}
+
+W.pcscreen = {
+  needs: [],
+  create(box) {
+    box.classList.add('ha-box');
+    const btn = h('button', 'deck-button ha-wake', '🖥  PC screen');
+    const cap = h('small', 'deck-caption', url().replace(/^https?:\/\//, ''));
+    box.append(h('div', 'w-title', 'Second screen'), btn, cap);
+    btn.onclick = () => { haptic(); openScreen(); };
+    cap.onclick = () => editAddress(cap);
+    return {};
+  },
+};

@@ -45,7 +45,9 @@ public static class ClaudeHook
         // the same title and detail DecideAsync put on the card. There is no request id to match: two identical
         // requests pending in one session (parallel identical Bash calls) are both withdrawn here, and the second one
         // is answered in the terminal as usual
-        return approvals.Withdraw("Claude Code", session, ToolTitle(tool), tool == "AskUserQuestion" ? QuestionDetail(ti) : Detail(tool, ti));
+        if (tool == "AskUserQuestion")
+            return approvals.Withdraw("Claude Code", session, ToolTitle(tool), anyDetail: StepDetails(ti).Append(QuestionDetail(ti)).ToArray());
+        return approvals.Withdraw("Claude Code", session, ToolTitle(tool), Detail(tool, ti));
     }
 
     /// <summary>
@@ -128,25 +130,31 @@ public static class ClaudeHook
         {
             // the shape check is strict on purpose: say why the buttons are not offered (never the question itself), so a
             // field a newer Claude Code adds shows up in the log
-            if (AnswerableQuestion(ti) is not { } question)
-                approvals.Skipped(source, "the question is not one single-choice question of the known shape, so the phone shows it as text");
+            if (AnswerableQuestions(ti) is not { } steps)
+                approvals.Skipped(source, "the question is not one to four questions of the known shape, so the phone shows it as text");
             else
             {
-                var answer = await AskQuestionAsync(input, cfg, approvals, sessions, aborted, source, sessionPrefix, question.Options, c.TypedAnswers);
-                // a switch may be turned off while the phone is deciding: the answer then counts only if still allowed
-                var now = cfg.Get().Claude;
-                if (answer is null) return null;
-                if (!now.PhoneApprovals || !now.AnswerQuestions || (!now.TypedAnswers && question.Options.All(o => o.Value != answer)))
+                // one card per question, in order; the answers go back together as updatedInput.answers
+                var answers = new JsonObject();
+                foreach (var step in steps)
                 {
-                    approvals.Skipped(source, "a switch for answers on the phone was turned off while the card waited; the answer is dropped");
-                    return null;
+                    var answer = await AskQuestionAsync(input, cfg, approvals, sessions, aborted, source, sessionPrefix, step.Options, c.TypedAnswers, step.Detail, step.Multi);
+                    // a switch may be turned off while the phone is deciding: the answer then counts only if still allowed
+                    var now = cfg.Get().Claude;
+                    if (answer is null) return null;
+                    if (!now.PhoneApprovals || !now.AnswerQuestions || (!now.TypedAnswers && !OnlyChoices(step, answer)))
+                    {
+                        approvals.Skipped(source, "a switch for answers on the phone was turned off while the card waited; the answer is dropped");
+                        return null;
+                    }
+                    answers[step.Question] = answer;
                 }
                 return new
                 {
                     hookSpecificOutput = new
                     {
                         hookEventName = "PermissionRequest",
-                        decision = new { behavior = "allow", updatedInput = AnsweredInput(ti, question.Question, answer) },
+                        decision = new { behavior = "allow", updatedInput = AnsweredInput(ti, answers) },
                     },
                 };
             }
@@ -201,9 +209,10 @@ public static class ClaudeHook
     /// The answer is never logged.
     /// </summary>
     internal static async Task<string?> AskQuestionAsync(JsonElement input, ConfigStore cfg, ApprovalStore approvals,
-        SessionMonitor sessions, CancellationToken aborted, string source, string? sessionPrefix, ApprovalOption[] choices, bool typed)
+        SessionMonitor sessions, CancellationToken aborted, string source, string? sessionPrefix, ApprovalOption[] choices, bool typed,
+        string? detail = null, bool multi = false)
     {
-        if (Card(input, cfg, sessions, source, sessionPrefix, allowQuestions: true, null, choices, typed) is not { } a) return null;
+        if (Card(input, cfg, sessions, source, sessionPrefix, allowQuestions: true, null, choices, typed, detail, multi) is not { } a) return null;
         var answer = await approvals.AskAsync(a, aborted);
         return answer is { Length: > 0 } ? answer : null;
     }
@@ -251,6 +260,62 @@ public static class ClaudeHook
     /// decision.updatedInput with behavior "allow", it answers AskUserQuestion; updatedInput replaces the whole input,
     /// so the questions go back unchanged.
     /// </summary>
+    internal static JsonObject AnsweredInput(JsonElement ti, JsonObject answers)
+    {
+        var input = JsonNode.Parse(ti.GetRawText()) as JsonObject ?? new JsonObject();
+        input["answers"] = answers;
+        return input;
+    }
+
+    // an answer made only of the question's own choices (for multi-select: each part, joined with ", ")
+    private static bool OnlyChoices(QuestionStep step, string answer) =>
+        step.Options.Any(o => o.Value == answer) || (step.Multi && answer.Split(", ").All(p => step.Options.Any(o => o.Value == p)));
+
+    /// <summary>One question of an AskUserQuestion, as the phone answers it: its card text and choices.</summary>
+    internal sealed record QuestionStep(string Question, ApprovalOption[] Options, bool Multi, string Detail);
+
+    /// <summary>The card texts of the questions (empty when the input is not answerable on the phone).</summary>
+    internal static IEnumerable<string> StepDetails(JsonElement ti) => AnswerableQuestions(ti)?.Select(s => s.Detail) ?? Enumerable.Empty<string>();
+
+    /// <summary>
+    /// Like <see cref="AnswerableQuestion"/> for one to four questions (AskUserQuestion's limit), each of the same strict shape,
+    /// and multiSelect true or false. With several questions each card says which one it is ("Question 2 of 4").
+    /// </summary>
+    internal static List<QuestionStep>? AnswerableQuestions(JsonElement ti)
+    {
+        const int MaxQuestions = 4, MaxOptions = 10, MaxLabel = 200, MaxDescription = 1000;
+        if (ti.ValueKind != JsonValueKind.Object || !Only(ti, "questions") || !ti.TryGetProperty("questions", out var qs)
+            || qs.ValueKind != JsonValueKind.Array || qs.GetArrayLength() is 0 or > MaxQuestions) return null;
+        if (QuestionDetail(ti).Length > MaxQuestionDetail) return null;
+        var n = qs.GetArrayLength();
+        var steps = new List<QuestionStep>();
+        var seen = new HashSet<string>();
+        foreach (var q in qs.EnumerateArray())
+        {
+            if (q.ValueKind != JsonValueKind.Object || !Only(q, "question", "header", "options", "multiSelect")
+                || Str(q, "question") is not { Length: > 0 } text || !seen.Add(text)) return null;
+            if (q.TryGetProperty("header", out var h) && h.ValueKind != JsonValueKind.String) return null;
+            var multi = false;
+            if (q.TryGetProperty("multiSelect", out var m))
+            {
+                if (m.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
+                multi = m.ValueKind == JsonValueKind.True;
+            }
+            if (!q.TryGetProperty("options", out var os) || os.ValueKind != JsonValueKind.Array || os.GetArrayLength() is 0 or > MaxOptions) return null;
+            var options = new List<ApprovalOption>();
+            foreach (var o in os.EnumerateArray())
+            {
+                if (o.ValueKind != JsonValueKind.Object || !Only(o, "label", "description")
+                    || Str(o, "label") is not { Length: > 0 and <= MaxLabel } label || options.Any(x => x.Value == label)) return null;
+                if (o.TryGetProperty("description", out var d) && (d.ValueKind != JsonValueKind.String || d.GetString()!.Length > MaxDescription)) return null;
+                options.Add(new ApprovalOption(label, label, Str(o, "description") is { Length: > 0 } s ? s : null));
+            }
+            var detail = n == 1 ? QuestionDetail(ti) : $"Question {steps.Count + 1} of {n}\n\n" + QuestionText(q);
+            steps.Add(new QuestionStep(text, options.ToArray(), multi, detail));
+        }
+        return steps;
+    }
+
     internal static JsonObject AnsweredInput(JsonElement ti, string question, string answer)
     {
         var input = JsonNode.Parse(ti.GetRawText()) as JsonObject ?? new JsonObject();
@@ -264,7 +329,7 @@ public static class ClaudeHook
     /// text either way, so the PostToolUse withdrawal (<see cref="Continued"/>) still finds it.
     /// </summary>
     private static Approval? Card(JsonElement input, ConfigStore cfg, SessionMonitor sessions, string source, string? sessionPrefix,
-        bool allowQuestions, int? timeoutSec, ApprovalOption[]? choices = null, bool typed = false)
+        bool allowQuestions, int? timeoutSec, ApprovalOption[]? choices = null, bool typed = false, string? detail = null, bool multi = false)
     {
         if (input.ValueKind != JsonValueKind.Object) return null;
         var c = cfg.Get().Claude;
@@ -279,10 +344,10 @@ public static class ClaudeHook
         // AskUserQuestion is a question, not a permission: Allow would only open the same question in the terminal.
         var question = allowQuestions && tool == "AskUserQuestion";
         var shownCwd = cwd.Length <= 1000 ? cwd : "…" + cwd[^999..];
-        return new Approval(ApprovalStore.NewId(), source, sessionId, project, shownCwd, ToolTitle(tool), question ? QuestionDetail(ti) : Detail(tool, ti),
+        return new Approval(ApprovalStore.NewId(), source, sessionId, project, shownCwd, ToolTitle(tool), question ? (detail ?? QuestionDetail(ti)) : Detail(tool, ti),
             ti.ValueKind == JsonValueKind.Object ? Str(ti, "description") : null, now, now + Math.Clamp(timeoutSec ?? c.TimeoutSec, 10, 3600) * 1000L,
             question ? "question" : "permission", HighRisk: !question && IsHighRisk(tool),
-            Options: question ? choices : null, Custom: question && choices is not null && typed);
+            Options: question ? choices : null, Custom: question && choices is not null && typed, Multi: question && multi);
     }
 
     /// <summary>
@@ -345,6 +410,23 @@ public static class ClaudeHook
         return added.Count == 0 ? null : string.Join("\n\n", added);
     }
 
+    /// <summary>One question and its choices as plain text: "Header: Question" and one line per choice.</summary>
+    internal static string QuestionText(JsonElement q)
+    {
+        var sb = new System.Text.StringBuilder();
+        var header = Str(q, "header");
+        sb.Append(header is { Length: > 0 } ? header + ": " : "").Append(Str(q, "question") ?? "");
+        if (q.TryGetProperty("multiSelect", out var m) && m.ValueKind == JsonValueKind.True) sb.Append("  (more than one can be picked)");
+        if (q.TryGetProperty("options", out var os) && os.ValueKind == JsonValueKind.Array)
+            foreach (var o in os.EnumerateArray())
+            {
+                if (o.ValueKind != JsonValueKind.Object || Str(o, "label") is not { Length: > 0 } label) continue;
+                var d = Str(o, "description");
+                sb.Append("\n  • ").Append(label).Append(d is { Length: > 0 } ? " — " + d : "");
+            }
+        return sb.ToString();
+    }
+
     /// <summary>The questions and their choices as plain text: "Header: Question" and one line per choice.</summary>
     internal static string QuestionDetail(JsonElement ti)
     {
@@ -354,16 +436,7 @@ public static class ClaudeHook
             {
                 if (q.ValueKind != JsonValueKind.Object) continue;
                 if (sb.Length > 0) sb.Append("\n\n");
-                var header = Str(q, "header");
-                sb.Append(header is { Length: > 0 } ? header + ": " : "").Append(Str(q, "question") ?? "");
-                if (q.TryGetProperty("multiSelect", out var m) && m.ValueKind == JsonValueKind.True) sb.Append("  (more than one can be picked)");
-                if (q.TryGetProperty("options", out var os) && os.ValueKind == JsonValueKind.Array)
-                    foreach (var o in os.EnumerateArray())
-                    {
-                        if (o.ValueKind != JsonValueKind.Object || Str(o, "label") is not { Length: > 0 } label) continue;
-                        var d = Str(o, "description");
-                        sb.Append("\n  • ").Append(label).Append(d is { Length: > 0 } ? " — " + d : "");
-                    }
+                sb.Append(QuestionText(q));
             }
         var s = sb.ToString();
         if (s.Length == 0) s = "Claude is asking something; answer it in the terminal on your PC.";

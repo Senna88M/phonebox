@@ -17,6 +17,7 @@ import './widgets/console.js';
 import './widgets/dictate.js';
 import './widgets/camera.js';
 import { localPages } from './widgets/ha.js';
+import './widgets/screen.js';
 import './widgets/spectrum.js';
 import './widgets/steam-library.js';
 import './widgets/lyrics.js';
@@ -1531,7 +1532,8 @@ export function renderApproval() {
   box.classList.toggle('with-always', !asking && !!a.always);
   box.classList.toggle('with-choices', options.length > 0 || (asking && !!a.custom));
   $('apChoices').hidden = options.length === 0;
-  $('apCustom').hidden = !(asking && a.custom);
+  $('apCustom').hidden = !(asking && (a.custom || a.multi));
+  $('apCustomText').hidden = !a.custom; // a multi-select card without typed answers keeps only its Send button
   if (asking && a.custom) $('apCustomText').placeholder = t('panel.answerCustom');
   const source = a.source || 'AI agent';
   const sourceKind = /opencode/i.test(source) ? 'opencode' : /codex/i.test(source) ? 'codex' : /claude/i.test(source) ? 'claude' : 'agent';
@@ -1575,7 +1577,9 @@ export function renderApproval() {
 
 // Agent questions (OpenCode forms, Claude Code questions): one button per answer. Built only when the card changes, so the five-second list
 // poll never rebuilds the buttons mid-tap or disturbs the typed answer.
+let multiPick = new Set(), multiFor = null; // the picks of the multi-select card on screen
 function renderChoices(a) {
+  if (multiFor !== a.id) { multiPick = new Set(); multiFor = a.id; }
   const wrap = $('apChoices');
   const options = a.kind === 'question' && Array.isArray(a.options) ? a.options : [];
   wrap.replaceChildren(...options.map((o) => {
@@ -1587,7 +1591,10 @@ function renderChoices(a) {
     label.textContent = o.label || o.value || '';
     b.appendChild(label);
     if (o.description) { const d = document.createElement('small'); d.textContent = o.description; b.appendChild(d); }
-    b.addEventListener('click', () => decide('answer', o.value, o.label || o.value));
+    if (a.multi) { // more than one can be picked: the buttons toggle and Send answers with all of them
+      b.setAttribute('aria-pressed', multiPick.has(o.value));
+      b.addEventListener('click', () => { haptic(); if (multiPick.has(o.value)) multiPick.delete(o.value); else multiPick.add(o.value); b.setAttribute('aria-pressed', multiPick.has(o.value)); });
+    } else b.addEventListener('click', () => decide('answer', o.value, o.label || o.value));
     return b;
   }));
 }
@@ -1801,6 +1808,13 @@ $('apDetailToggle').addEventListener('click', () => { detailExpanded = !detailEx
 
 function sendCustomAnswer() {
   const v = $('apCustomText').value.trim();
+  const a = approvals[0];
+  if (a && a.multi) { // the picked choices, one per line (the agent joins them), plus the typed text
+    const picks = [...multiPick];
+    if (v) picks.push(v);
+    if (picks.length) decide('answer', picks.join('\n'), picks.join(', '));
+    return;
+  }
   if (v) decide('answer', v, v);
 }
 $('apCustomSend').addEventListener('click', sendCustomAnswer);

@@ -554,7 +554,8 @@ export function localPages() {
     { id: 'ha-home', title: 'Home control', icon: '💡', enabled: true, widgets: [
       { id: 'ha-group', type: 'hagroup', x: 0, y: 0, w: 12, h: 2, options: {} },
       { id: 'ha-ac', type: 'haac', x: 0, y: 2, w: 12, h: 3, options: {} },
-      { id: 'ha-wake', type: 'hawake', x: 0, y: 5, w: 12, h: 1, options: {} },
+      { id: 'ha-wake', type: 'hawake', x: 0, y: 5, w: 6, h: 1, options: {} },
+      { id: 'ha-screen', type: 'pcscreen', x: 6, y: 5, w: 6, h: 1, options: {} },
     ] },
     { id: 'ha-printer', title: '3D printer', icon: '🖨️', enabled: true, widgets: [
       { id: 'ha-printer-w', type: 'haprinter', x: 0, y: 0, w: 12, h: 4, options: {} },
