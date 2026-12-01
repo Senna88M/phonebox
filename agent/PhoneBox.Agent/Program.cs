@@ -1420,6 +1420,9 @@ app.MapDelete("/api/settings/shortcut-icon", (string id, HttpRequest req, Config
     }
 });
 
+// programs that run only while PhoneBox does (companions.json): started now, stopped when PhoneBox quits
+app.Lifetime.ApplicationStarted.Register(() => Companions.Start(app.Logger));
+app.Lifetime.ApplicationStopped.Register(Companions.Stop);
 app.Lifetime.ApplicationStarted.Register(() =>
     app.Logger.LogInformation("PhoneBox agent {Version} ready on http://127.0.0.1:{Port}, phone USB port {UsbPort} (config: {Path})",
         AppPaths.Version, Port, usb.Port, configPath));
