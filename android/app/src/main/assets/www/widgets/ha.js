@@ -264,8 +264,8 @@ export function localPages() {
   if (!window.__phoneboxIOS) return [];
   return [{
     id: 'ha-home', title: 'Lights & media', icon: '💡', enabled: true, widgets: [
-      { id: 'ha-lights', type: 'halights', x: 0, y: 0, w: 6, h: 6, options: {} },
-      { id: 'ha-media', type: 'hamedia', x: 6, y: 0, w: 6, h: 3, options: {} },
+      { id: 'ha-lights', type: 'halights', x: 0, y: 0, w: 12, h: 4, options: {} },
+      { id: 'ha-media', type: 'hamedia', x: 0, y: 4, w: 12, h: 2, options: {} },
     ],
   }];
 }
