@@ -2224,7 +2224,7 @@ export function gotoPageRef(ref) {
 export function stepPage(dir) {
   if (PREVIEW || pages.length < 2) return;
   lastTouch = Date.now();
-  goPage(curPage + (dir === 'prev' ? -1 : 1), true);
+  goPage((curPage + (dir === 'prev' ? -1 : 1) + pages.length) % pages.length, true);
 }
 
 let procsSort = 'cpu';
@@ -2501,26 +2501,41 @@ export function onScroll() {
 }
 pager.addEventListener('scroll', onScroll, { passive: true });
 
+let ovTimer = 0;
 export function openOverview() {
   haptic();
   const ov = $('overview');
+  const tiles = [];
   const tile = (p, i) => {
-    const g = designGrid(window.innerWidth, window.innerHeight, gridOptions());
-    const map = h('div', 'ov-map', p.widgets.flatMap((w) => {
-      const at = landscapePlace(w) && placeWidget(w, g.cols, g.rows);
-      if (!at) return [];
-      const b = h('span', null, emo(WIDGET_ICONS[w.type] || '◻'));
-      b.style.gridArea = `${at.y + 1} / ${at.x + 1} / span ${at.h} / span ${at.w}`;
-      return [b];
-    }));
-    // Tracks follow the same grid as the icons, even when the page layout was not rebuilt after a resize.
-    map.style.gridTemplateColumns = `repeat(${g.cols}, 1fr)`;
-    map.style.gridTemplateRows = `repeat(${g.rows}, 1fr)`;
-    const t = h('button', 'ov-tile' + (i === curPage ? ' on' : ''), map, h('div', 'ov-name', h('b', null, `${i + 1}`), rich(` ${p.icon || ''} ${p.title}`)));
+    const live = h('div', 'ov-live');
+    live.style.aspectRatio = `${window.innerWidth} / ${window.innerHeight}`;
+    const mini = h('div', 'ov-mini');
+    mini.style.width = window.innerWidth + 'px';
+    mini.style.height = window.innerHeight + 'px';
+    live.append(mini);
+    tiles.push({ i, live, mini });
+    const t = h('button', 'ov-tile' + (i === curPage ? ' on' : ''), live, h('div', 'ov-name', h('b', null, `${i + 1}`), rich(` ${p.icon || ''} ${p.title}`)));
     t.addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); goPage(i, true); });
     return t;
   };
   $('ovGrid').replaceChildren(...pages.map(tile));
+  // the real pages, smaller (like the iPadOS app switcher): copies of the live pages, drawn again every second while open
+  const paintTiles = () => {
+    for (const { i, live, mini } of tiles) {
+      const src = pager.children[i];
+      if (!src) continue;
+      const c = src.cloneNode(true);
+      const from = src.querySelectorAll('canvas'), to = c.querySelectorAll('canvas');
+      from.forEach((cv, k) => { try { to[k].getContext('2d').drawImage(cv, 0, 0); } catch (_) {} });
+      c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+      c.style.cssText = 'width:100%;height:100%;pointer-events:none';
+      mini.replaceChildren(c);
+      mini.style.transform = `scale(${(live.clientWidth || 1) / window.innerWidth})`;
+    }
+  };
+  clearInterval(ovTimer);
+  requestAnimationFrame(paintTiles);
+  ovTimer = setInterval(paintTiles, 1000);
   renderRulesBtn();
   renderAodBtn();
   // the phone's own Phone bridge screen (clipboard sharing with a Mac): only inside the Android app, and only when the agent
@@ -2554,8 +2569,25 @@ export function switchPc(pc) {
   haptic(); toast(t('panel.switchingPc', { name: pc.name || t('panel.otherComputer') }));
   setTimeout(() => bridge.selectPc(pc.id), 300);
 }
-export function closeOverview() { $('overview').hidden = true; }
+export function closeOverview() { $('overview').hidden = true; clearInterval(ovTimer); }
 $('overview').addEventListener('click', closeOverview);
+
+// Swipe up from anywhere opens the All pages view, like the app switcher; sliders, lists and sheets keep their own drags.
+{
+  let t0 = null;
+  window.addEventListener('touchstart', (e) => {
+    t0 = null;
+    if (e.touches.length !== 1 || !$('overview').hidden || volDragging) return;
+    if (e.target.closest?.('input, select, textarea, [contenteditable], .ha-sheet, .ha-lights, .s-list, .vb, .bar, .radio-carousel-track, .ac-dial')) return;
+    t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  window.addEventListener('touchend', (e) => {
+    if (!t0) return;
+    const c = e.changedTouches[0], dx = c.clientX - t0.x, dy = c.clientY - t0.y, dt = Date.now() - t0.t;
+    t0 = null;
+    if (dy < -90 && Math.abs(dx) < Math.abs(dy) * 0.6 && dt < 800) openOverview();
+  }, { passive: true });
+}
 $('ovRules').addEventListener('click', (e) => { e.stopPropagation(); toggleRulesPause(); });
 $('ovAod').addEventListener('click', (e) => { e.stopPropagation(); haptic(); setAod(!aodOn); });
 $('nAodExit').addEventListener('click', (e) => { e.stopPropagation(); setAod(false); });

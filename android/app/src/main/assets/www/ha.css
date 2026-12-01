@@ -1,38 +1,67 @@
-/* Home Assistant widgets (iOS app): lights and the media controller. Built from the panel's own deck-* pieces. */
+/* Home Assistant widgets (iOS app): lights, media stack, 3D printer, AC. Built from the panel's own deck-* pieces. */
 .ha-box{display:flex;flex-direction:column;padding:9px 12px;gap:8px;min-width:0;overflow:hidden}
 .ha-box>.w-title{flex:none}
 .ha-lights{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;flex:1}
-.ha-light{gap:2px;padding:6px 8px}.ha-light.off{opacity:.62}.ha-light.na{opacity:.35}
+.ha-light{gap:0;padding:6px 10px}.ha-light.off{opacity:.62}.ha-light.na{opacity:.35}
 .ha-head{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.ha-glab{min-width:0;display:flex;flex-direction:column;cursor:pointer}
 .ha-sw{min-height:32px;padding:5px 14px;font-size:13px;font-weight:650}
-.ha-sw[aria-pressed=true]{border-color:var(--accent,#60a5fa);background:#60a5fa25}
-.ha-line{display:flex;justify-content:space-between;align-items:baseline}
+.ha-sw[aria-pressed=true],.ha-mini[aria-pressed=true]{border-color:var(--accent,#60a5fa);background:#60a5fa25}
+.ha-line{display:flex;justify-content:space-between;align-items:baseline;margin-top:2px}
 .ha-line .deck-value{font-size:13px}
-.ha-box .deck-slider{height:22px}.ha-warm{background:linear-gradient(90deg,#ff9d3c,#fff4e0 50%,#a8c8ff);border-radius:6px;height:6px;-webkit-appearance:none;appearance:none;align-self:stretch;margin:9px 0}
-.ha-warm::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid var(--accent,#60a5fa)}
-.ha-now{display:flex;gap:10px;align-items:center;flex:1;min-height:0;cursor:pointer}
-.ha-thumb{flex:none;width:clamp(44px,18cqmin,84px);aspect-ratio:1;border-radius:8px;background:#ffffff12;object-fit:cover}
-.ha-thumb.none{display:none}
+.ha-group,.ha-ac{display:flex;flex-direction:column;gap:2px;min-height:0;flex:1}
+
+/* sliders: a 36px tall grab area, a track filled up to the thumb (--p), colour temperature as a gradient (--g) */
+.hs{-webkit-appearance:none;appearance:none;display:block;width:100%;height:36px;margin:0;background:transparent;touch-action:pan-y}
+.hs::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--accent,#60a5fa) var(--p,0%),rgba(255,255,255,.16) var(--p,0%))}
+.hs.k::-webkit-slider-runnable-track{background:var(--g,linear-gradient(90deg,#ff9d3c,#fff4e0,#a8c8ff))}
+.hs::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 6px rgba(0,0,0,.55)}
+
+/* media stack on the Home page: Home Assistant players slide over the PC's own widget */
+.ha-stack{position:relative}
+.ha-stack.ha-multi{touch-action:pan-y}
+.ha-ov{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;border-radius:inherit;background:var(--bg,#06080b);container-type:size}
+.ha-ov[hidden]{display:none}
+.ha-dots{position:absolute;left:0;right:0;bottom:5px;z-index:3;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.ha-dots[hidden],.ha-pauseall[hidden]{display:none}
+.ha-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.28)}
+.ha-dots i.on{background:var(--accent,#60a5fa)}
+.ha-pauseall{position:absolute;top:7px;right:9px;z-index:3;font-size:10.5px;font-weight:600;color:var(--muted);padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.09);border:0;font-family:inherit}
+.ha-ov .m-controls .mute.muted .i-vol,.ha-sheetmedia .m-controls .mute.muted .i-vol{display:none}
+.ha-ov .mute:not(.muted) .i-mute,.ha-sheetmedia .mute:not(.muted) .i-mute{display:none}
+.ha-ov .mute,.ha-sheetmedia .mute{background:none;border:0;box-shadow:none}
+.ha-ov .mute svg,.ha-sheetmedia .mute svg{fill:#9aa3b0}
+.ha-ov .play .i-pause,.ha-sheetmedia .play .i-pause{display:none}
+.ha-ov.playing .play .i-pause,.ha-sheetmedia.playing .play .i-pause{display:block}
+.ha-ov.playing .play .i-play,.ha-sheetmedia.playing .play .i-play{display:none}
+
+/* the expanded views */
+.ha-sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:flex-end;justify-content:center}
+.ha-sheet-in{width:min(100%,560px);max-height:92%;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.ha-sheet-body{display:flex;flex-direction:column;gap:10px}
+.ha-sheetmedia{display:flex;flex-direction:column;gap:12px;container-type:inline-size;min-height:340px}
+.ha-who{color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;font-size:13px}
+.ha-mini{min-height:38px;padding:6px 14px;font-size:13px}
+.ha-opts{display:flex;gap:8px;flex-wrap:wrap}
+.ha-opts>.ha-mini{flex:1}
+
+/* 3D printer */
+.ha-now{display:flex;gap:10px;align-items:center;flex:1;min-height:0}
+.ha-pcover{flex:none;width:clamp(48px,20cqmin,96px);aspect-ratio:1;border-radius:10px;background:#ffffff12;object-fit:cover}
+.ha-pcover:not(.on){display:none}
 .ha-txt{min-width:0;flex:1}
 .ha-t1{font-size:clamp(14px,5cqmin,20px);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ha-t2{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ha-pp{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;padding:0;font-size:18px}
-.ha-prog{flex:none;height:4px;background:#ffffff14;border-radius:4px;overflow:hidden}
-.ha-prog i{display:block;height:100%;background:var(--accent,#60a5fa)}
-/* the full controller */
-.ha-sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:flex-end;justify-content:center}
-.ha-sheet-in{width:min(100%,560px);max-height:92%;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
-.ha-cover{align-self:center;width:min(58vw,240px);aspect-ratio:1;border-radius:14px;object-fit:cover;background:#ffffff12}
-.ha-cover.none{display:none}
-.ha-title{font-size:20px;font-weight:700;text-align:center}
-.ha-sub{font-size:13px;color:var(--muted);text-align:center;margin-top:-6px}
-.ha-who{color:inherit;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:7px 10px;font:inherit;font-size:13px}
-.ha-seek{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center}
-.ha-ctls{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-.ha-ctl{min-height:54px;font-size:18px;font-weight:700;padding:0}
-.ha-ctl:nth-child(3){background:var(--accent,#60a5fa);color:#111827;border-color:transparent}
-.ha-volrow{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center}
-.ha-mini{min-height:36px;padding:6px 14px;font-size:13px}
-.ha-mini[aria-pressed=true]{border-color:var(--accent,#60a5fa);background:#60a5fa25}
-.ha-opts{display:flex;gap:8px}
-.ha-opts>.ha-mini{flex:1}
+.ha-ppct{font-size:clamp(20px,8cqmin,34px);font-variant-numeric:tabular-nums}
+.ha-prog{flex:none;height:5px;background:#ffffff14;border-radius:4px;overflow:hidden}
+.ha-prog i{display:block;height:100%;background:var(--accent,#60a5fa);transition:width .6s}
+.ha-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;flex:none}
+.ha-stat{display:flex;flex-direction:column;min-width:0}
+.ha-stat b{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ha-actemp{font-size:clamp(26px,10cqmin,44px);font-weight:300;font-variant-numeric:tabular-nums}
+
+/* All pages view: the real pages, smaller */
+.ov-live{position:relative;width:100%;overflow:hidden;border-radius:8px;background:var(--bg,#06080b);flex:none}
+.ov-mini{position:absolute;left:0;top:0;transform-origin:0 0}
+.ov-mini *{pointer-events:none!important}
+.ov-tile{flex-direction:column}
