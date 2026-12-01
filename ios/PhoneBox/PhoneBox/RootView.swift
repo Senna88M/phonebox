@@ -38,20 +38,7 @@ private struct PanelScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    showingOptions = true
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 19))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Paired computers")
-            }
-            .padding(.horizontal, 4)
-            .background(.bar)
+            // The old toolbar is gone: the panel's All pages view has a button that opens the options sheet.
             // A new identity builds the panel again with a fresh client and USB link: switching computers (a page with
             // that computer's layout), pairing or forgetting one (the others to ask), pairing the same computer again
             // (new addresses or token), or a new pick (the computer to go back to, even when the pick is the computer
@@ -60,6 +47,7 @@ private struct PanelScreen: View {
                 .id(PanelIdentity(shown: computer, pick: pairing.preferredID, paired: pairing.computers))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .phoneboxOpenOptions)) { _ in showingOptions = true }
         .sheet(isPresented: $showingOptions) {
             ComputerOptionsView(computer: computer, usb: usbStatus)
                 .environmentObject(pairing)

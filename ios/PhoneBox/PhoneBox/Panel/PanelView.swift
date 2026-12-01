@@ -81,6 +81,7 @@ struct PanelView: UIViewRepresentable {
                 forMainFrameOnly: true
             ))
             controller.addScriptMessageHandler(proxyHandler, contentWorld: .page, name: PanelProxyHandler.messageName)
+            controller.add(OptionsHandler(), contentWorld: .page, name: OptionsHandler.messageName)
 
             let webView = WKWebView(frame: .zero, configuration: configuration)
             webView.navigationDelegate = self
@@ -113,6 +114,7 @@ struct PanelView: UIViewRepresentable {
             client.invalidate()
             webView?.stopLoading()
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: PanelProxyHandler.messageName)
+            webView?.configuration.userContentController.removeScriptMessageHandler(forName: OptionsHandler.messageName, contentWorld: .page)
             webView?.navigationDelegate = nil
             webView?.uiDelegate = nil
             webView = nil
@@ -169,5 +171,20 @@ struct PanelView: UIViewRepresentable {
             if let url = navigationAction.request.url { UIApplication.shared.open(url) }
             return nil
         }
+    }
+}
+
+extension Notification.Name {
+    static let phoneboxOpenOptions = Notification.Name("phoneboxOpenOptions")
+}
+
+/// The panel's "Computers & settings" button (in the All pages view) asks the app to open the options sheet.
+/// Main frame only, so a sandboxed Custom HTML widget cannot trigger it.
+final class OptionsHandler: NSObject, WKScriptMessageHandler {
+    static let messageName = "phoneboxOptions"
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        NotificationCenter.default.post(name: .phoneboxOpenOptions, object: nil)
     }
 }

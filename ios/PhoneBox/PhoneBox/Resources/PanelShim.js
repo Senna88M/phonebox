@@ -132,3 +132,24 @@
     return proxy(input, init);
   };
 })();
+
+// "Computers & settings" button in the All pages view: opens the app's options sheet (the native toolbar is gone).
+(function () {
+  'use strict';
+  function add() {
+    var head = document.querySelector('#overview .ov-head');
+    if (!head || head.querySelector('.pb-options')) return !!head;
+    var b = document.createElement('button');
+    b.className = 'pb-options';
+    b.textContent = '⋯  Computers & settings';
+    b.style.cssText = 'margin-left:auto;padding:6px 12px;border-radius:9px;border:1px solid #ffffff30;background:#ffffff14;color:inherit;font:inherit;font-size:13px';
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      try { window.webkit.messageHandlers.phoneboxOptions.postMessage('open'); } catch (_) {}
+    });
+    head.appendChild(b);
+    return true;
+  }
+  function start() { if (!add()) new MutationObserver(function (_, o) { if (add()) o.disconnect(); }).observe(document.documentElement, { childList: true, subtree: true }); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
