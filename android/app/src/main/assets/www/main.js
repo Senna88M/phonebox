@@ -1153,11 +1153,12 @@ export function notifyTransitions(sessions) {
     const before = prevStatus.get(s.id);
     if (workLoaded && before && before !== s.status) {
       if (s.status === 'waiting') {
+        if (nightOn) { wakeUntil = Date.now() + 60_000; setNight(false); }
         buzz('0,90,90,90,90,160');
         toast(s.waitingFor || t('panel.needsInput'), 'err', s.name);
       } else if (s.status === 'idle' && (before === 'busy' || before === 'shell')) {
         buzz('0,70,110,70');
-        if (cfg.display?.finishToast !== false) toast(t('panel.sessionFinished', { name: s.name }), 'ok');
+        if (cfg.display?.finishToast !== false) { if (nightOn) { wakeUntil = Date.now() + 30_000; setNight(false); } toast(t('panel.sessionFinished', { name: s.name }), 'ok'); }
         finished++;
       }
       // WorkBuddy has no idle: its busy turn ends as completed, stopped or failed. A failed turn
@@ -3108,14 +3109,16 @@ function reconcileUnreachableNight(now = new Date()) {
   // a running rule can hold the night screen up (its "night" action): the agent's active list carries ids only, so match them against cfg.rules
   const ruleNight = (D.state?.rules || []).some((id) => (cfg.rules || []).some((r) => r.id === id && r.then === 'night'));
   setNight(aodOn ? Date.now() > wakeUntil
-    : (isNight(now) || dark || unreachable || ruleNight) && Date.now() > wakeUntil && !isTouching());
+    : !stayAwake() && (isNight(now) || dark || unreachable || ruleNight) && Date.now() > wakeUntil && !isTouching());
 }
 /**
  * Before widgets are built: a timer that ran out while the panel was closed rings during the build, so the night
  * screen must already be on if the schedule says so (nightOn is null at start, and new settings may move the night).
  * Only ever turns night on; tick() keeps the state up to date as before, so the day is unchanged.
  */
-function nightBeforeBuild() { if ((aodOn || isNight(new Date())) && Date.now() > wakeUntil) setNight(true); }
+// iOS app setting "Stay awake while charging": no night clock while the phone charges (the shim turns it off on unplug)
+const stayAwake = () => window.__pbNoSleep?.() === true;
+function nightBeforeBuild() { if ((aodOn || (!stayAwake() && isNight(new Date()))) && Date.now() > wakeUntil) setNight(true); }
 
 // ---------------------------------------------------------------- phone sensors
 // Room light (lux) and proximity come from the Android shell. Brightness can follow the room, the night screen can

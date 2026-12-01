@@ -150,12 +150,19 @@ struct PanelView: UIViewRepresentable {
             let level = d.batteryLevel < 0 ? -1 : Int(d.batteryLevel * 100)
             let low = ProcessInfo.processInfo.isLowPowerModeEnabled
             webView?.evaluateJavaScript("window.__pbPower&&window.__pbPower(\(charging),\(level),\(low))")
+            pushStay()
+        }
+
+        private func pushStay() {
+            let on = UserDefaults.standard.bool(forKey: "stayAwakeCharging")
+            webView?.evaluateJavaScript("window.__pbSetStay&&window.__pbSetStay(\(on))")
         }
 
         private func startPower() {
             UIDevice.current.isBatteryMonitoringEnabled = true
             let names: [Notification.Name] = [UIDevice.batteryStateDidChangeNotification, UIDevice.batteryLevelDidChangeNotification, .NSProcessInfoPowerStateDidChange]
-            powerObservers = names.map { name in
+            powerObservers = [NotificationCenter.default.addObserver(forName: .phoneboxStayAwakeChanged, object: nil, queue: .main) { [weak self] _ in self?.pushStay() }]
+            powerObservers += names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.pushPower() }
             }
         }
@@ -201,6 +208,7 @@ struct PanelView: UIViewRepresentable {
 
 extension Notification.Name {
     static let phoneboxOpenOptions = Notification.Name("phoneboxOpenOptions")
+    static let phoneboxStayAwakeChanged = Notification.Name("phoneboxStayAwakeChanged")
 }
 
 /// The panel's "Computers & settings" button (in the All pages view) asks the app to open the options sheet.

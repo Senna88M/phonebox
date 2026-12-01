@@ -177,3 +177,19 @@ private struct ComputerOptionsView: View {
         }
     }
 }
+
+/// "Stay awake while charging": no night clock while the phone charges. The panel switches it off by itself on unplug.
+private struct ScreenSection: View {
+    @AppStorage("stayAwakeCharging") private var stay = false
+
+    var body: some View {
+        Section {
+            Toggle("Stay awake while charging", isOn: $stay)
+                .onChange(of: stay) { _ in NotificationCenter.default.post(name: .phoneboxStayAwakeChanged, object: nil) }
+        } header: {
+            Text("Screen")
+        } footer: {
+            Text("While the phone is charging the dashboard stays on and does not go back to the night clock. It applies only on the charger and turns itself off when you unplug.")
+        }
+    }
+}
