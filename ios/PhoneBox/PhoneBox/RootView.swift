@@ -207,7 +207,7 @@ private struct VoiceSection: View {
         } header: {
             Text("Voice")
         } footer: {
-            Text("While the phone charges and PhoneBox is open, the microphone is streamed over your home network to Home Assistant, which listens for \\"hey Jarvis\\" on your server. Nothing is recognised on the phone, and it stops when you unplug. The mic button in the panel works without this.")
+            Text("While the phone charges and PhoneBox is open, the microphone is streamed over your home network to Home Assistant, which listens for \"hey Jarvis\" on your server. Nothing is recognised on the phone, and it stops when you unplug. The mic button in the panel works without this.")
         }
     }
 }
