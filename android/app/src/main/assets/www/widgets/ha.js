@@ -9,6 +9,7 @@ import { W } from '../registry.js';
 const bridge = () => window.webkit?.messageHandlers?.phoneboxHA;
 const call = (m, p, body, bin) => bridge().postMessage({ m, p, b: body == null ? undefined : JSON.stringify(body), bin });
 const svc = (domain, service, data) => call('POST', `/api/services/${domain}/${service}`, data).catch(() => null);
+export { svc };
 
 // ponytail: fixed entity ids; move to settings when the devices change
 const LIGHTS = [
@@ -25,7 +26,7 @@ const PRINTER_PIC = `image.${PR}_cover_afbeelding`;
 const q1 = (s) => `'${s}'`;
 const TEMPLATE = `{% set ns = namespace(l=[], m=[], p=[]) %}`
   + `{% for e in [${LIGHTS.map((l) => q1(l.id)).join(',')}] %}{% set ns.l = ns.l + [ {"id":e,"s":states(e),"b":state_attr(e,'brightness'),"k":state_attr(e,'color_temp_kelvin'),"mn":state_attr(e,'min_color_temp_kelvin'),"mx":state_attr(e,'max_color_temp_kelvin'),"modes":state_attr(e,'supported_color_modes')} ] %}{% endfor %}`
-  + `{% for s in states.media_player if s.state in ['playing','paused','buffering'] or s.entity_id == '${SPOTIFY}' or (s.state in ['on','idle'] and state_attr(s.entity_id,'media_title')) %}{% set e = s.entity_id %}{% set ns.m = ns.m + [ {"id":e,"s":s.state,"n":state_attr(e,'friendly_name'),"t":state_attr(e,'media_title'),"a":state_attr(e,'media_artist'),"se":state_attr(e,'media_series_title'),"pic":state_attr(e,'entity_picture'),"pos":state_attr(e,'media_position'),"dur":state_attr(e,'media_duration'),"upd":as_timestamp(state_attr(e,'media_position_updated_at'), none),"vol":state_attr(e,'volume_level'),"mute":state_attr(e,'is_volume_muted'),"sh":state_attr(e,'shuffle'),"rep":state_attr(e,'repeat'),"f":state_attr(e,'supported_features')} ] %}{% endfor %}`
+  + `{% for s in states.media_player if s.state in ['playing','paused','buffering'] or s.entity_id == '${SPOTIFY}' or (s.state in ['on','idle'] and state_attr(s.entity_id,'media_title')) or (s.state == 'on' and state_attr(s.entity_id,'device_class') == 'tv' and state_attr(s.entity_id,'active_child') is not none) %}{% set e = s.entity_id %}{% set ns.m = ns.m + [ {"id":e,"s":s.state,"n":state_attr(e,'friendly_name'),"t":state_attr(e,'media_title'),"a":state_attr(e,'media_artist'),"se":state_attr(e,'media_series_title'),"pic":state_attr(e,'entity_picture'),"pos":state_attr(e,'media_position'),"dur":state_attr(e,'media_duration'),"upd":as_timestamp(state_attr(e,'media_position_updated_at'), none),"vol":state_attr(e,'volume_level'),"mute":state_attr(e,'is_volume_muted'),"sh":state_attr(e,'shuffle'),"rep":state_attr(e,'repeat'),"f":state_attr(e,'supported_features'),"dc":state_attr(e,'device_class'),"src":state_attr(e,'source')} ] %}{% endfor %}`
   + `{% for k, e in [${Object.entries(PRINTER).map(([k, v]) => `['${k}','sensor.${PR}_${v}']`).join(',')}] %}{% set ns.p = ns.p + [[k, states(e)]] %}{% endfor %}`
   + `{{ {"l": ns.l, "m": ns.m, "p": dict(ns.p), "pu": state_attr('sensor.${PR}_${PRINTER.rt}','unit_of_measurement'), "pic": state_attr('${PRINTER_PIC}','entity_picture'),`
   + `"ac": {"s":states('${AC}'),"cur":state_attr('${AC}','current_temperature'),"set":state_attr('${AC}','temperature'),"min":state_attr('${AC}','min_temp'),"max":state_attr('${AC}','max_temp'),"step":state_attr('${AC}','target_temp_step'),"fan":state_attr('${AC}','fan_mode'),"fans":state_attr('${AC}','fan_modes'),"tgt":states('input_number.ac_target_temperature'),"auto":states('input_boolean.ac_auto'),"am":states('input_select.ac_auto_mode')} } | tojson }}`;
@@ -319,7 +320,7 @@ function wireMedia(root, getSrc, onTap) {
       root.classList.toggle('playing', !!p && p.s === 'playing');
       if (!p) { q('.m-title').textContent = 'Nothing playing'; q('.m-artist').textContent = ''; q('.m-app-name').textContent = 'Media'; fill.style.width = '0%'; img.classList.remove('on'); return; }
       q('.m-app-name').textContent = p.n || 'Media';
-      q('.m-title').textContent = p.t || 'Nothing playing';
+      q('.m-title').textContent = p.t || (p.dc === 'tv' ? (p.src ? `TV · ${p.src}` : 'TV is on') : 'Nothing playing');
       q('.m-artist').textContent = [p.se, p.a].filter(Boolean).join(' · ');
       if (p.pic !== lastArt) { lastArt = p.pic; art(p.pic, img); }
       ph.style.display = img.classList.contains('on') ? 'none' : '';
@@ -554,8 +555,7 @@ export function localPages() {
     { id: 'ha-home', title: 'Home control', icon: '💡', enabled: true, widgets: [
       { id: 'ha-group', type: 'hagroup', x: 0, y: 0, w: 12, h: 2, options: {} },
       { id: 'ha-ac', type: 'haac', x: 0, y: 2, w: 12, h: 3, options: {} },
-      { id: 'ha-wake', type: 'hawake', x: 0, y: 5, w: 6, h: 1, options: {} },
-      { id: 'ha-screen', type: 'pcscreen', x: 6, y: 5, w: 6, h: 1, options: {} },
+      { id: 'ha-pc', type: 'pcpanel', x: 0, y: 5, w: 12, h: 1, options: {} },
     ] },
     { id: 'ha-printer', title: '3D printer', icon: '🖨️', enabled: true, widgets: [
       { id: 'ha-printer-w', type: 'haprinter', x: 0, y: 0, w: 12, h: 4, options: {} },

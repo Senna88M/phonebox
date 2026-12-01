@@ -33,6 +33,10 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var retry: DispatchWorkItem?
     private var lastLevel: CFTimeInterval = 0
+    private var conversationId: String?     // the thread of the last request: a follow-up within 45 s continues it
+    private var conversationAt = Date.distantPast
+    private var continueNext = false         // the assistant asked something: listen again without the wake word
+    private var lastReply = ""
 
     // MARK: control (main thread)
 
@@ -184,6 +188,7 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         if mode == .wake { input["timeout"] = 120 } // waits for "hey jarvis" for up to two minutes, then starts again
         var message: [String: Any] = ["id": runId, "type": "assist_pipeline/run", "start_stage": mode == .wake ? "wake_word" : "stt", "end_stage": "tts", "input": input]
         if let p = pipelineId { message["pipeline"] = p }
+        if let c = conversationId, Date().timeIntervalSince(conversationAt) < 45 { message["conversation_id"] = c }
         send(message)
     }
 
@@ -212,8 +217,13 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         case "intent-start":
             emit(["type": "thinking"])
         case "intent-end":
-            let speech = (((data["intent_output"] as? [String: Any])?["response"] as? [String: Any])?["speech"] as? [String: Any])?["plain"] as? [String: Any]
-            emit(["type": "reply", "text": speech?["speech"] as? String ?? ""])
+            let intent = data["intent_output"] as? [String: Any]
+            let speech = ((intent?["response"] as? [String: Any])?["speech"] as? [String: Any])?["plain"] as? [String: Any]
+            let reply = speech?["speech"] as? String ?? ""
+            if let id = intent?["conversation_id"] as? String { conversationId = id; conversationAt = Date() }
+            lastReply = reply
+            continueNext = (intent?["continue_conversation"] as? Bool) == true || reply.trimmingCharacters(in: .whitespaces).hasSuffix("?")
+            emit(["type": "reply", "text": reply])
         case "tts-end":
             if let url = (data["tts_output"] as? [String: Any])?["url"] as? String { speak(url) }
         case "run-end":
@@ -231,6 +241,12 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     }
 
     private func afterRun() {
+        if continueNext { // the reply was a question: listen for the answer at once
+            continueNext = false
+            pttPending = true
+            reconcile()
+            if ws != nil, authed { emit(["type": "listening"]); restartRun(); return }
+        }
         if wakeEnabled || pttPending {
             emit(["type": "idle"])
             restartRun()

@@ -2591,6 +2591,20 @@ $('overview').addEventListener('click', closeOverview);
 // Swipe up from anywhere opens the All pages view, like the app switcher; sliders, lists and sheets keep their own drags.
 {
   let t0 = null;
+  const settle = () => {
+    pager.style.transition = 'transform .3s cubic-bezier(.2,.8,.2,1), border-radius .3s';
+    pager.style.transform = ''; pager.style.borderRadius = '';
+    setTimeout(() => { pager.style.transition = ''; }, 320);
+  };
+  window.addEventListener('touchmove', (e) => {
+    if (!t0 || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - t0.y, dx = e.touches[0].clientX - t0.x;
+    if (dy < -14 && Math.abs(dx) < Math.abs(dy) * 0.7) {
+      const p = Math.min(1, -dy / 240);
+      pager.style.transform = `scale(${1 - 0.15 * p})`;
+      pager.style.borderRadius = `${28 * p}px`;
+    }
+  }, { passive: true });
   window.addEventListener('touchstart', (e) => {
     t0 = null;
     if (e.touches.length !== 1 || !$('overview').hidden || volDragging) return;
@@ -2601,7 +2615,7 @@ $('overview').addEventListener('click', closeOverview);
     if (!t0) return;
     const c = e.changedTouches[0], dx = c.clientX - t0.x, dy = c.clientY - t0.y, dt = Date.now() - t0.t;
     t0 = null;
-    if (dy < -90 && Math.abs(dx) < Math.abs(dy) * 0.6 && dt < 800) openOverview();
+    if (dy < -90 && Math.abs(dx) < Math.abs(dy) * 0.6 && dt < 800) { openOverview(); setTimeout(settle, 60); } else settle();
   }, { passive: true });
 }
 $('ovRules').addEventListener('click', (e) => { e.stopPropagation(); toggleRulesPause(); });

@@ -1,5 +1,6 @@
 import { h, haptic } from '../main.js';
 import { W } from '../registry.js';
+import { svc } from './ha.js';
 
 // ---------------------------------------------------------------- PC screen (iOS app)
 // Mirrors one of the PC's monitors with touch control: the PC runs tools/screenshare (screenshare.py, a PIN on its own
@@ -40,6 +41,27 @@ W.pcscreen = {
     const cap = h('small', 'deck-caption', url().replace(/^https?:\/\//, ''));
     box.append(h('div', 'w-title', 'Second screen'), btn, cap);
     btn.onclick = () => { haptic(); openScreen(); };
+    cap.onclick = () => editAddress(cap);
+    return {};
+  },
+};
+
+// One card for the PC: wake it (Home Assistant sends the Wake-on-LAN packet, so it works with the PC off) and mirror its screen.
+W.pcpanel = {
+  needs: [],
+  create(box) {
+    box.classList.add('ha-box', 'ha-pcpanel');
+    const wake = h('button', 'deck-button ha-wake', '⏻  Wake');
+    const screen = h('button', 'deck-button ha-wake', '🖥  Screen');
+    const cap = h('small', 'deck-caption', url().replace(/^https?:\/\//, ''));
+    box.append(h('div', 'w-title', 'PC'), h('div', 'ha-pcbtns', wake, screen), cap);
+    wake.onclick = async () => {
+      haptic(); wake.disabled = true;
+      const r = await svc('button', 'press', { entity_id: 'button.wake_pc' });
+      wake.textContent = r && r.status === 200 ? 'Sent' : 'Not sent';
+      setTimeout(() => { wake.textContent = '⏻  Wake'; wake.disabled = false; }, 3500);
+    };
+    screen.onclick = () => { haptic(); openScreen(); };
     cap.onclick = () => editAddress(cap);
     return {};
   },

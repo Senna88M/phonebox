@@ -98,3 +98,17 @@ html.pb-eco *,html.pb-eco *::before,html.pb-eco *::after{animation:none!importan
 .siri-mic{position:fixed;right:12px;bottom:calc(46px + env(safe-area-inset-bottom));z-index:60;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:grid;place-items:center;opacity:.65;padding:0}
 .siri-mic svg{width:19px;height:19px;fill:#fff}
 body.night .siri-mic{display:none}
+
+.ha-pcpanel{gap:6px}
+.ha-pcbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1;min-height:0}
+.ha-pcpanel .ha-wake{min-height:0;height:100%}
+.ha-pcpanel>.deck-caption{font-size:10.5px;opacity:.7}
+/* All pages: the tiles come in with the swipe */
+#overview:not([hidden]){animation:ov-fade .28s ease-out}
+#overview:not([hidden]) .ov-tile{animation:ov-in .5s cubic-bezier(.2,.9,.25,1) backwards}
+#overview:not([hidden]) .ov-tile:nth-child(2){animation-delay:.04s}
+#overview:not([hidden]) .ov-tile:nth-child(3){animation-delay:.08s}
+#overview:not([hidden]) .ov-tile:nth-child(4){animation-delay:.12s}
+#overview:not([hidden]) .ov-tile:nth-child(n+5){animation-delay:.16s}
+@keyframes ov-fade{from{opacity:0}to{opacity:1}}
+@keyframes ov-in{from{opacity:0;transform:scale(1.18) translateY(24px)}to{opacity:1;transform:none}}
