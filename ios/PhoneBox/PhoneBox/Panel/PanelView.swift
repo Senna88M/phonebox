@@ -40,6 +40,8 @@ struct PanelView: UIViewRepresentable {
         private var loaded = false
         private var resumeObserver: NSObjectProtocol?
         private var powerObservers: [NSObjectProtocol] = []
+        private let voice = VoiceEngine()
+        private var charging = true
 
         init(
             computer: PairedComputer,
@@ -84,6 +86,8 @@ struct PanelView: UIViewRepresentable {
             controller.addScriptMessageHandler(proxyHandler, contentWorld: .page, name: PanelProxyHandler.messageName)
             controller.add(OptionsHandler(), contentWorld: .page, name: OptionsHandler.messageName)
             controller.addScriptMessageHandler(HAHandler(), contentWorld: .page, name: HAHandler.messageName)
+            controller.add(VoiceHandler(voice), contentWorld: .page, name: VoiceHandler.messageName)
+            voice.onEvent = { [weak self] event in self?.pushVoice(event) }
 
             let webView = WKWebView(frame: .zero, configuration: configuration)
             webView.navigationDelegate = self
@@ -121,6 +125,8 @@ struct PanelView: UIViewRepresentable {
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: PanelProxyHandler.messageName)
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: OptionsHandler.messageName, contentWorld: .page)
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: HAHandler.messageName, contentWorld: .page)
+            webView?.configuration.userContentController.removeScriptMessageHandler(forName: VoiceHandler.messageName, contentWorld: .page)
+            voice.shutdown()
             webView?.navigationDelegate = nil
             webView?.uiDelegate = nil
             webView = nil
@@ -151,6 +157,19 @@ struct PanelView: UIViewRepresentable {
             let low = ProcessInfo.processInfo.isLowPowerModeEnabled
             webView?.evaluateJavaScript("window.__pbPower&&window.__pbPower(\(charging),\(level),\(low))")
             pushStay()
+            self.charging = charging
+            updateVoice()
+        }
+
+        /// "Hey Jarvis" listens only while the phone charges (and the app is open); the mic button works anyway.
+        private func updateVoice() {
+            let on = UserDefaults.standard.bool(forKey: "heyJarvis") && charging && UIApplication.shared.applicationState == .active
+            voice.setWakeEnabled(on)
+        }
+
+        private func pushVoice(_ event: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: event), let json = String(data: data, encoding: .utf8) else { return }
+            webView?.evaluateJavaScript("window.__pbVoice&&window.__pbVoice(" + json + ")")
         }
 
         private func pushStay() {
@@ -161,7 +180,10 @@ struct PanelView: UIViewRepresentable {
         private func startPower() {
             UIDevice.current.isBatteryMonitoringEnabled = true
             let names: [Notification.Name] = [UIDevice.batteryStateDidChangeNotification, UIDevice.batteryLevelDidChangeNotification, .NSProcessInfoPowerStateDidChange]
-            powerObservers = [NotificationCenter.default.addObserver(forName: .phoneboxStayAwakeChanged, object: nil, queue: .main) { [weak self] _ in self?.pushStay() }]
+            powerObservers = [NotificationCenter.default.addObserver(forName: .phoneboxStayAwakeChanged, object: nil, queue: .main) { [weak self] _ in self?.pushStay() },
+                              NotificationCenter.default.addObserver(forName: .phoneboxVoiceChanged, object: nil, queue: .main) { [weak self] _ in self?.updateVoice() },
+                              NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.updateVoice() },
+                              NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.voice.setWakeEnabled(false) }]
             powerObservers += names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.pushPower() }
             }
@@ -209,6 +231,7 @@ struct PanelView: UIViewRepresentable {
 extension Notification.Name {
     static let phoneboxOpenOptions = Notification.Name("phoneboxOpenOptions")
     static let phoneboxStayAwakeChanged = Notification.Name("phoneboxStayAwakeChanged")
+    static let phoneboxVoiceChanged = Notification.Name("phoneboxVoiceChanged")
 }
 
 /// The panel's "Computers & settings" button (in the All pages view) asks the app to open the options sheet.

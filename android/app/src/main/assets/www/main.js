@@ -18,6 +18,7 @@ import './widgets/dictate.js';
 import './widgets/camera.js';
 import { localPages } from './widgets/ha.js';
 import './widgets/screen.js';
+import './widgets/voice.js';
 import './widgets/spectrum.js';
 import './widgets/steam-library.js';
 import './widgets/lyrics.js';

@@ -96,6 +96,8 @@ private struct ComputerOptionsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
+                ScreenSection()
+                VoiceSection()
                 HASetupSection()
                 Section {
                     ForEach(pairing.computers) { item in
@@ -190,6 +192,22 @@ private struct ScreenSection: View {
             Text("Screen")
         } footer: {
             Text("While the phone is charging the dashboard stays on and does not go back to the night clock. It applies only on the charger and turns itself off when you unplug.")
+        }
+    }
+}
+
+/// "Hey Jarvis": the microphone streams to Home Assistant's Jarvis pipeline while the phone charges.
+private struct VoiceSection: View {
+    @AppStorage("heyJarvis") private var hey = false
+
+    var body: some View {
+        Section {
+            Toggle("Hey Jarvis (while charging)", isOn: $hey)
+                .onChange(of: hey) { _ in NotificationCenter.default.post(name: .phoneboxVoiceChanged, object: nil) }
+        } header: {
+            Text("Voice")
+        } footer: {
+            Text("While the phone charges and PhoneBox is open, the microphone is streamed over your home network to Home Assistant, which listens for \\"hey Jarvis\\" on your server. Nothing is recognised on the phone, and it stops when you unplug. The mic button in the panel works without this.")
         }
     }
 }

@@ -45,6 +45,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: PhoneBox scans the pairing QR code that your desktop agent shows.
+        NSMicrophoneUsageDescription: PhoneBox streams your voice to Home Assistant (Jarvis) while Hey Jarvis is on, or when you press the mic button.
         NSLocalNetworkUsageDescription: PhoneBox connects to your paired computer on the local network or Tailscale.
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:

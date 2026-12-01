@@ -184,3 +184,6 @@
     if (handles[id] !== undefined) { cancel(handles[id]); delete handles[id]; } else realClear(id);
   };
 })();
+
+// Jarvis: the native voice engine reports what happens (wake, listening, transcript, reply, ...); voice.js draws it.
+window.__pbVoice = function (e) { window.dispatchEvent(new CustomEvent('pb-voice', { detail: e })); };
