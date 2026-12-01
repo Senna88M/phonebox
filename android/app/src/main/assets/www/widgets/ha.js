@@ -26,7 +26,7 @@ const PRINTER_PIC = `image.${PR}_cover_afbeelding`;
 const q1 = (s) => `'${s}'`;
 const TEMPLATE = `{% set ns = namespace(l=[], m=[], p=[]) %}`
   + `{% for e in [${LIGHTS.map((l) => q1(l.id)).join(',')}] %}{% set ns.l = ns.l + [ {"id":e,"s":states(e),"b":state_attr(e,'brightness'),"k":state_attr(e,'color_temp_kelvin'),"mn":state_attr(e,'min_color_temp_kelvin'),"mx":state_attr(e,'max_color_temp_kelvin'),"modes":state_attr(e,'supported_color_modes')} ] %}{% endfor %}`
-  + `{% for s in states.media_player if s.state in ['playing','paused','buffering'] or s.entity_id == '${SPOTIFY}' or (s.state in ['on','idle'] and state_attr(s.entity_id,'media_title')) or (s.state == 'on' and state_attr(s.entity_id,'device_class') == 'tv' and state_attr(s.entity_id,'active_child') is not none) %}{% set e = s.entity_id %}{% set ns.m = ns.m + [ {"id":e,"s":s.state,"n":state_attr(e,'friendly_name'),"t":state_attr(e,'media_title'),"a":state_attr(e,'media_artist'),"se":state_attr(e,'media_series_title'),"pic":state_attr(e,'entity_picture'),"pos":state_attr(e,'media_position'),"dur":state_attr(e,'media_duration'),"upd":as_timestamp(state_attr(e,'media_position_updated_at'), none),"vol":state_attr(e,'volume_level'),"mute":state_attr(e,'is_volume_muted'),"sh":state_attr(e,'shuffle'),"rep":state_attr(e,'repeat'),"f":state_attr(e,'supported_features'),"dc":state_attr(e,'device_class'),"src":state_attr(e,'source')} ] %}{% endfor %}`
+  + `{% for s in states.media_player if s.state in ['playing','paused','buffering'] %}{% set e = s.entity_id %}{% set ns.m = ns.m + [ {"id":e,"s":s.state,"n":state_attr(e,'friendly_name'),"t":state_attr(e,'media_title'),"a":state_attr(e,'media_artist'),"se":state_attr(e,'media_series_title'),"pic":state_attr(e,'entity_picture'),"pos":state_attr(e,'media_position'),"dur":state_attr(e,'media_duration'),"upd":as_timestamp(state_attr(e,'media_position_updated_at'), none),"vol":state_attr(e,'volume_level'),"mute":state_attr(e,'is_volume_muted'),"sh":state_attr(e,'shuffle'),"rep":state_attr(e,'repeat'),"f":state_attr(e,'supported_features'),"dc":state_attr(e,'device_class'),"src":state_attr(e,'source')} ] %}{% endfor %}`
   + `{% for k, e in [${Object.entries(PRINTER).map(([k, v]) => `['${k}','sensor.${PR}_${v}']`).join(',')}] %}{% set ns.p = ns.p + [[k, states(e)]] %}{% endfor %}`
   + `{{ {"l": ns.l, "m": ns.m, "p": dict(ns.p), "pu": state_attr('sensor.${PR}_${PRINTER.rt}','unit_of_measurement'), "pic": state_attr('${PRINTER_PIC}','entity_picture'),`
   + `"ac": {"s":states('${AC}'),"cur":state_attr('${AC}','current_temperature'),"set":state_attr('${AC}','temperature'),"min":state_attr('${AC}','min_temp'),"max":state_attr('${AC}','max_temp'),"step":state_attr('${AC}','target_temp_step'),"fan":state_attr('${AC}','fan_mode'),"fans":state_attr('${AC}','fan_modes'),"tgt":states('input_number.ac_target_temperature'),"auto":states('input_boolean.ac_auto'),"am":states('input_select.ac_auto_mode')} } | tojson }}`;
@@ -256,7 +256,7 @@ const kindOf = (p) => {
 const rank = (p) => kindOf(p) * 2 + (p.s === 'playing' ? 0 : 1);
 function haSources() {
   const pc = pcSource();
-  return S.m.filter((p) => p.s !== 'unavailable' && !(p.id === SPOTIFY && p.s === 'idle' && S.m.length > 1)
+  return S.m.filter((p) => ['playing', 'paused', 'buffering'].includes(p.s)
     && !(pc && kindOf(p) === 0 && p.t === pc.t)) // the same song twice: once as the PC session, once as its Home Assistant twin
     .sort((a, b) => rank(a) - rank(b));
 }
@@ -394,25 +394,27 @@ W.media = {
     pauseBtn.onclick = (e) => { e.stopPropagation(); pauseAll(); };
     box.append(ov, dots, pauseBtn);
     let idx = 0, pinKey = null, pinUntil = 0, keys = [];
-    const slides = () => [null, ...haSources()]; // slide 0 is the PC's own widget
+    // the PC's own player (null) only when the PC plays something, then what Home Assistant says plays: no empty slides
+    const slides = () => [...(media?.title ? [null] : []), ...haSources()];
     const wired = wireMedia(ov, () => slides()[idx] || null, () => { const p = slides()[idx]; if (p) openMediaSheet(p.id); });
     // the PC player's own area opens the expanded view too
     const top = box.querySelector('.m-top');
     if (top) top.addEventListener('click', () => { const p = pcSource(); if (p) openMediaSheet('pc'); });
-    const pick = () => { // which slide to show: the user's choice for a while, else the first thing that plays (the PC first)
+    const pick = () => { // which slide to show: the user's choice for a while, else the first thing that plays (the PC first); -1: nothing
       const list = slides();
       keys = list.map((p) => (p ? p.id : 'pc'));
+      if (!list.length) return -1;
       if (pinKey && Date.now() < pinUntil && keys.includes(pinKey)) return keys.indexOf(pinKey);
       pinKey = null;
-      if (media?.playing) return 0;
-      const live = list.findIndex((p, i) => i > 0 && p.s === 'playing');
-      if (live > 0) return live;
-      return media?.title || list.length < 2 ? 0 : 1;
+      const pc = list.indexOf(null);
+      if (media?.playing && pc >= 0) return pc;
+      const live = list.findIndex((p) => p && p.s === 'playing');
+      return live >= 0 ? live : 0;
     };
     const render = () => {
       idx = pick();
-      ov.hidden = idx === 0;
-      if (idx > 0) wired.render();
+      ov.hidden = idx < 0 || slides()[idx] === null; // the PC's own widget shows itself
+      if (!ov.hidden) wired.render();
       box.classList.toggle('ha-multi', keys.length > 1);
       dots.replaceChildren(...keys.map((k, i) => { const d = h('i', i === idx ? 'on' : ''); return d; }));
       dots.hidden = keys.length < 2;
