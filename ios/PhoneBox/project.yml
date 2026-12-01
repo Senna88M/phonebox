@@ -48,6 +48,7 @@ targets:
         NSMicrophoneUsageDescription: PhoneBox streams your voice to Home Assistant (Jarvis) while Hey Jarvis is on, or when you press the mic button.
         NSLocalNetworkUsageDescription: PhoneBox connects to your paired computer on the local network or Tailscale.
         ITSAppUsesNonExemptEncryption: false
+        PBHAFallbackHosts: 100.88.230.11  # Home Assistant's Tailscale address: used when the home-network address does not answer
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:

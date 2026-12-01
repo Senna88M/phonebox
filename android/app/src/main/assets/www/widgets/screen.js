@@ -6,11 +6,24 @@ import { svc } from './ha.js';
 // Mirrors one of the PC's monitors with touch control: the PC runs tools/screenshare (screenshare.py, a PIN on its own
 // page) and the panel shows its page full screen. Needs the PC on; nothing else is sent anywhere.
 const KEY = 'pb.screen.url';
-const url = () => localStorage.getItem(KEY) || 'http://192.168.1.210:8790/';
+const HOSTS = ['http://192.168.1.210:8790/', 'http://100.73.128.26:8790/']; // home network, then Tailscale
+const url = () => localStorage.getItem(KEY) || localStorage.getItem(KEY + '.ok') || HOSTS[0];
+// the first address that answers within 1.5 s, remembered for the next open
+async function pickUrl() {
+  if (localStorage.getItem(KEY)) return url();
+  for (const h of HOSTS) {
+    try {
+      const c = new AbortController(); const t = setTimeout(() => c.abort(), 1500);
+      await fetch(h, { mode: 'no-cors', signal: c.signal, cache: 'no-store' }); clearTimeout(t);
+      localStorage.setItem(KEY + '.ok', h); return h;
+    } catch (_) {}
+  }
+  return HOSTS[0];
+}
 
 function openScreen() {
   const frame = h('iframe', 'pbs-frame');
-  frame.src = url();
+  pickUrl().then((u) => { frame.src = u; });
   const x = h('button', 'pbs-x', '✕');
   x.setAttribute('aria-label', 'Close PC screen');
   const safari = h('button', 'pbs-safari', 'Open in Safari');

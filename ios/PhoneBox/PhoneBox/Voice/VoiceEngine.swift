@@ -94,11 +94,21 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
 
     // MARK: connection
 
+    private var hostIndex = 0
+    private var currentHost = ""
+
     private func connect() {
-        guard let cfg = HAStore.load(), let url = URL(string: "wss://\(cfg.host):\(cfg.port)/api/websocket") else {
+        guard let cfg = HAStore.load() else {
             emit(["type": "error", "message": "Home Assistant is not set up"])
             return
         }
+        let hosts = HAStore.hosts(cfg)
+        let host = hosts[hostIndex % hosts.count]  // a failed connection moves on to the next address (home, then Tailscale)
+        guard let url = URL(string: "wss://\(host):\(cfg.port)/api/websocket") else {
+            emit(["type": "error", "message": "Home Assistant is not set up"])
+            return
+        }
+        currentHost = host
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -131,6 +141,7 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     }
 
     private func failed(_ why: String) {
+        if !authed { hostIndex += 1 }  // never got in: try the other address next time
         emit(["type": "error", "message": why])
         teardown()
         // the wake word keeps trying while the phone charges
@@ -156,6 +167,8 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
             if let cfg = HAStore.load() { send(["type": "auth", "access_token": cfg.token]) }
         case "auth_ok":
             authed = true
+            hostIndex = 0
+            HAStore.noteWorked(currentHost)
             send(["id": listId, "type": "assist_pipeline/pipeline/list"])
         case "auth_invalid":
             failed("the Home Assistant token was rejected")
@@ -305,7 +318,7 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     // MARK: speech
 
     private func speak(_ path: String) {
-        guard let cfg = HAStore.load(), let url = URL(string: path.hasPrefix("http") ? path : "https://\(cfg.host):\(cfg.port)\(path)") else { return }
+        guard let cfg = HAStore.load(), let url = URL(string: path.hasPrefix("http") ? path : "https://\(currentHost.isEmpty ? cfg.host : currentHost):\(cfg.port)\(path)") else { return }
         speaking = true
         var request = URLRequest(url: url)
         request.setValue("Bearer \(cfg.token)", forHTTPHeaderField: "Authorization")

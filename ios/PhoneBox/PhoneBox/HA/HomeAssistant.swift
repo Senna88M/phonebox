@@ -12,6 +12,7 @@ struct HAConfig: Codable, Equatable {
     var name: String   // the name HA's certificate was issued for (the IP is not in it)
     var pin: String    // SHA-256 of the leaf certificate: fallback when the system cannot validate the chain
     var token: String  // long-lived access token
+    var alt: [String]? = nil  // other addresses of the same Home Assistant (Tailscale), tried when the first does not answer
 }
 
 enum HAStore {
@@ -41,12 +42,28 @@ enum HAStore {
 
     static func remove() { SecItemDelete(query as CFDictionary) }
 
+    private static let workedKey = "ha.lastGoodHost"
+
+    /// The addresses to try, best first: the one that worked last, then the paired one, the setup code's `alt` list and the
+    /// build's PBHAFallbackHosts (Tailscale), so Home Assistant is reached at home and away.
+    static func hosts(_ c: HAConfig) -> [String] {
+        let build = (Bundle.main.object(forInfoDictionaryKey: "PBHAFallbackHosts") as? String ?? "")
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        var all: [String] = []
+        for h in [c.host] + (c.alt ?? []) + build where !h.isEmpty && !all.contains(h) { all.append(h) }
+        if let last = UserDefaults.standard.string(forKey: workedKey), let i = all.firstIndex(of: last) { all.insert(all.remove(at: i), at: 0) }
+        return all
+    }
+
+    static func noteWorked(_ host: String) { UserDefaults.standard.set(host, forKey: workedKey) }
+
     /// phoneboxha://setup?host=…&port=…&name=…&pin=…&token=…
     static func parse(_ text: String) -> HAConfig? {
         guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "phoneboxha" else { return nil }
         func v(_ k: String) -> String? { url.queryItems?.first { $0.name == k }?.value }
         guard let host = v("host"), let name = v("name"), let token = v("token"), !token.isEmpty else { return nil }
-        return HAConfig(host: host, port: Int(v("port") ?? "") ?? 8123, name: name, pin: v("pin") ?? "", token: token)
+        let alt = (v("alt") ?? "").split(separator: ",").map(String.init)
+        return HAConfig(host: host, port: Int(v("port") ?? "") ?? 8123, name: name, pin: v("pin") ?? "", token: token, alt: alt.isEmpty ? nil : alt)
     }
 }
 
@@ -104,28 +121,35 @@ final class HAHandler: NSObject, WKScriptMessageHandlerWithReply {
         if (body["op"] as? String) == "status" { replyHandler(["configured": config != nil], nil); return }
         guard let config else { replyHandler(nil, "not-configured"); return }
         guard let path = body["p"] as? String,
-              Self.allowed.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil,
-              let url = URL(string: "https://\(config.host):\(config.port)\(path)") else { replyHandler(nil, "bad-path"); return }
+              Self.allowed.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil else { replyHandler(nil, "bad-path"); return }
 
-        var request = URLRequest(url: url, timeoutInterval: 8)
-        request.httpMethod = (body["m"] as? String) == "POST" ? "POST" : "GET"
-        request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
-        if let text = body["b"] as? String {
-            request.httpBody = Data(text.utf8)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
+        let hosts = HAStore.hosts(config)
         let binary = (body["bin"] as? Bool) == true
-        client(for: config).dataTask(with: request) { data, response, error in
-            guard let http = response as? HTTPURLResponse, let data else {
-                replyHandler(nil, error?.localizedDescription ?? "no-response")
-                return
+        // try each address in turn: a quick 4 s for all but the last, so being away from home costs one short wait, not a stall
+        func attempt(_ i: Int) {
+            let last = i + 1 >= hosts.count
+            guard let url = URL(string: "https://\(hosts[i]):\(config.port)\(path)") else { replyHandler(nil, "bad-path"); return }
+            var request = URLRequest(url: url, timeoutInterval: last ? 8 : 4)
+            request.httpMethod = (body["m"] as? String) == "POST" ? "POST" : "GET"
+            request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+            if let text = body["b"] as? String {
+                request.httpBody = Data(text.utf8)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            if binary {
-                replyHandler(["status": http.statusCode, "type": http.value(forHTTPHeaderField: "Content-Type") ?? "", "base64": data.base64EncodedString()], nil)
-            } else {
-                replyHandler(["status": http.statusCode, "body": String(decoding: data, as: UTF8.self)], nil)
-            }
-        }.resume()
+            client(for: config).dataTask(with: request) { data, response, error in
+                guard let http = response as? HTTPURLResponse, let data else {
+                    if last { replyHandler(nil, error?.localizedDescription ?? "no-response") } else { attempt(i + 1) }
+                    return
+                }
+                HAStore.noteWorked(hosts[i])
+                if binary {
+                    replyHandler(["status": http.statusCode, "type": http.value(forHTTPHeaderField: "Content-Type") ?? "", "base64": data.base64EncodedString()], nil)
+                } else {
+                    replyHandler(["status": http.statusCode, "body": String(decoding: data, as: UTF8.self)], nil)
+                }
+            }.resume()
+        }
+        attempt(0)
     }
 }
 
