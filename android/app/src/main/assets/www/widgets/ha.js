@@ -29,7 +29,7 @@ const TEMPLATE = `{% set ns = namespace(l=[], m=[], p=[]) %}`
   + `{% for s in states.media_player if s.state in ['playing','paused','buffering'] %}{% set e = s.entity_id %}{% set ns.m = ns.m + [ {"id":e,"s":s.state,"n":state_attr(e,'friendly_name'),"t":state_attr(e,'media_title'),"a":state_attr(e,'media_artist'),"se":state_attr(e,'media_series_title'),"pic":state_attr(e,'entity_picture'),"pos":state_attr(e,'media_position'),"dur":state_attr(e,'media_duration'),"upd":as_timestamp(state_attr(e,'media_position_updated_at'), none),"vol":state_attr(e,'volume_level'),"mute":state_attr(e,'is_volume_muted'),"sh":state_attr(e,'shuffle'),"rep":state_attr(e,'repeat'),"f":state_attr(e,'supported_features'),"dc":state_attr(e,'device_class'),"src":state_attr(e,'source')} ] %}{% endfor %}`
   + `{% for k, e in [${Object.entries(PRINTER).map(([k, v]) => `['${k}','sensor.${PR}_${v}']`).join(',')}] %}{% set ns.p = ns.p + [[k, states(e)]] %}{% endfor %}`
   + `{{ {"l": ns.l, "m": ns.m, "p": dict(ns.p), "pu": state_attr('sensor.${PR}_${PRINTER.rt}','unit_of_measurement'), "pic": state_attr('${PRINTER_PIC}','entity_picture'),`
-  + `"ac": {"s":states('${AC}'),"cur":state_attr('${AC}','current_temperature'),"set":state_attr('${AC}','temperature'),"min":state_attr('${AC}','min_temp'),"max":state_attr('${AC}','max_temp'),"step":state_attr('${AC}','target_temp_step'),"fan":state_attr('${AC}','fan_mode'),"fans":state_attr('${AC}','fan_modes'),"tgt":states('input_number.ac_target_temperature'),"auto":states('input_boolean.ac_auto'),"am":states('input_select.ac_auto_mode')} } | tojson }}`;
+  + `"ac": {"rep":as_timestamp(states.${AC}.last_reported, none),"s":states('${AC}'),"cur":state_attr('${AC}','current_temperature'),"set":state_attr('${AC}','temperature'),"min":state_attr('${AC}','min_temp'),"max":state_attr('${AC}','max_temp'),"step":state_attr('${AC}','target_temp_step'),"fan":state_attr('${AC}','fan_mode'),"fans":state_attr('${AC}','fan_modes'),"tgt":states('input_number.ac_target_temperature'),"auto":states('input_boolean.ac_auto'),"am":states('input_select.ac_auto_mode')} } | tojson }}`;
 
 const S = { l: [], m: [], p: {}, pu: null, pic: null, ac: null, ok: null, setup: null, err: '' }; // ok: null = not asked yet
 const subs = new Set();
@@ -502,6 +502,10 @@ W.haac = {
       h('div', 'ha-opts', ...Object.values(modeBtns)),
       h('div', 'ha-srow', h('small', 'deck-caption', 'Target'), tIn, tVal), fans);
     box.append(h('div', 'w-title', 'Airco'), body, msg);
+    // the LG integration reports the AC only when asked: ask now and every minute while this card is on screen
+    const ask = () => svc('homeassistant', 'update_entity', { entity_id: AC }).then(() => kick(1500));
+    ask();
+    const poke = setInterval(ask, 60_000);
     const a = () => S.ac || {};
     const setTarget = throttled((v) => { svc('input_number', 'set_value', { entity_id: 'input_number.ac_target_temperature', value: +v }); if (a().auto !== 'on' && a().s !== 'off') svc('climate', 'set_temperature', { entity_id: AC, temperature: +v }); });
     tIn.oninput = () => { hold(2500); paint(tIn); tVal.textContent = (+tIn.value).toFixed(1) + '°'; setTarget(tIn.value); };
@@ -520,14 +524,17 @@ W.haac = {
       body.hidden = !!m || !S.ac;
       const c = a();
       if (!S.ac) return;
-      cur.textContent = c.cur != null ? (+c.cur).toFixed(1) + '°' : '—';
-      sub.textContent = c.s === 'off' ? 'Off' : `${c.s} · set ${c.set ?? '—'}°`;
+      const old = c.rep ? Date.now() / 1000 - c.rep : 0;
+      const stale = old > 1800; // Home Assistant has not heard from the AC for 30 minutes
+      const ago = old > 86400 ? `${Math.round(old / 86400)} days` : `${Math.max(1, Math.round(old / 3600))} h`;
+      cur.textContent = !stale && c.cur != null ? (+c.cur).toFixed(1) + '°' : '—';
+      sub.textContent = stale ? `Not updating in Home Assistant (${ago})` : c.s === 'off' ? 'Off' : `${c.s} · set ${c.set ?? '—'}°`;
       auto.setAttribute('aria-pressed', c.auto === 'on'); auto.textContent = c.auto === 'on' ? `Auto · ${c.am}` : 'Auto';
       for (const [k, b] of Object.entries(modeBtns)) b.setAttribute('aria-pressed', c.s === k || (k === 'off' && c.s === 'off'));
       if (idle(tIn)) { setRange(tIn, c.min || 16, c.max || 30, c.step || 0.5, +c.tgt || 22); tVal.textContent = (+c.tgt || 22).toFixed(1) + '°'; }
       fans.replaceChildren(...(c.fans || []).map((f) => { const b = h('button', 'deck-button ha-mini', f); b.setAttribute('aria-pressed', c.fan === f); b.onclick = () => { svc('climate', 'set_fan_mode', { entity_id: AC, fan_mode: f }); kick(); }; return b; }));
     });
-    return { destroy: stop };
+    return { destroy() { stop(); clearInterval(poke); } };
   },
 };
 

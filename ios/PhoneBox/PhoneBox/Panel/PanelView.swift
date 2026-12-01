@@ -211,6 +211,15 @@ struct PanelView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { pushPower() }
 
+        /// A private LAN address (192.168/16, 10/8, 172.16/12), a Tailscale one (100.64/10), localhost or a .local name.
+        private static func isHomeNetworkHost(_ host: String?) -> Bool {
+            guard let host else { return false }
+            if host == "localhost" || host.hasSuffix(".local") { return true }
+            let p = host.split(separator: ".").compactMap { Int($0) }
+            guard p.count == 4 else { return false }
+            return p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1])) || (p[0] == 100 && (64...127).contains(p[1]))
+        }
+
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
@@ -225,6 +234,11 @@ struct PanelView: UIViewRepresentable {
                 return
             }
             if url.absoluteString == "about:srcdoc", navigationAction.targetFrame?.isMainFrame == false {
+                decisionHandler(.allow)
+                return
+            }
+            // a frame (not the page itself) to a device on the home network or Tailscale: the PC screen viewer
+            if navigationAction.targetFrame?.isMainFrame == false, ["http", "https"].contains(url.scheme ?? ""), Self.isHomeNetworkHost(url.host) {
                 decisionHandler(.allow)
                 return
             }
