@@ -16,6 +16,7 @@ import './widgets/controls.js';
 import './widgets/console.js';
 import './widgets/dictate.js';
 import './widgets/camera.js';
+import { localPages } from './widgets/ha.js';
 import './widgets/spectrum.js';
 import './widgets/steam-library.js';
 import './widgets/lyrics.js';
@@ -1853,7 +1854,7 @@ function pageLayout(page, viewport, designed) {
 
 export function buildLayout() {
   const enabled = (cfg.pages || []).filter((p) => p.enabled !== false && Array.isArray(p.widgets));
-  const next = enabled.length ? enabled : FALLBACK_PAGES;
+  const next = [...(enabled.length ? enabled : FALLBACK_PAGES), ...localPages()];
   const viewport = gridForViewport(window.innerWidth, window.innerHeight, gridOptions());
   const portrait = viewport.portrait;
   const designed = designGrid(window.innerWidth, window.innerHeight, gridOptions());

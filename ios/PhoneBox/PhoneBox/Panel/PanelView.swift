@@ -82,6 +82,7 @@ struct PanelView: UIViewRepresentable {
             ))
             controller.addScriptMessageHandler(proxyHandler, contentWorld: .page, name: PanelProxyHandler.messageName)
             controller.add(OptionsHandler(), contentWorld: .page, name: OptionsHandler.messageName)
+            controller.addScriptMessageHandler(HAHandler(), contentWorld: .page, name: HAHandler.messageName)
 
             let webView = WKWebView(frame: .zero, configuration: configuration)
             webView.navigationDelegate = self
@@ -115,6 +116,7 @@ struct PanelView: UIViewRepresentable {
             webView?.stopLoading()
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: PanelProxyHandler.messageName)
             webView?.configuration.userContentController.removeScriptMessageHandler(forName: OptionsHandler.messageName, contentWorld: .page)
+            webView?.configuration.userContentController.removeScriptMessageHandler(forName: HAHandler.messageName, contentWorld: .page)
             webView?.navigationDelegate = nil
             webView?.uiDelegate = nil
             webView = nil

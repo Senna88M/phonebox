@@ -1,0 +1,172 @@
+import SwiftUI
+import WebKit
+import Security
+import CryptoKit
+
+// Standalone Home Assistant link: the panel talks to HA directly over the LAN, so lights and media keep working
+// with the PC off. The token never reaches the page: it lives in the Keychain and is added here, like the agent token.
+
+struct HAConfig: Codable, Equatable {
+    var host: String   // address on the LAN, e.g. 192.168.1.23
+    var port: Int      // 8123
+    var name: String   // the name HA's certificate was issued for (the IP is not in it)
+    var pin: String    // SHA-256 of the leaf certificate: fallback when the system cannot validate the chain
+    var token: String  // long-lived access token
+}
+
+enum HAStore {
+    private static let service = "net.oxog.phonebox.ios"
+    private static let account = "home-assistant"
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    static func load() -> HAConfig? {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return try? JSONDecoder().decode(HAConfig.self, from: data)
+    }
+
+    static func save(_ config: HAConfig) {
+        guard let data = try? JSONEncoder().encode(config) else { return }
+        SecItemDelete(query as CFDictionary)
+        var add = query
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func remove() { SecItemDelete(query as CFDictionary) }
+
+    /// phoneboxha://setup?host=…&port=…&name=…&pin=…&token=…
+    static func parse(_ text: String) -> HAConfig? {
+        guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "phoneboxha" else { return nil }
+        func v(_ k: String) -> String? { url.queryItems?.first { $0.name == k }?.value }
+        guard let host = v("host"), let name = v("name"), let token = v("token"), !token.isEmpty else { return nil }
+        return HAConfig(host: host, port: Int(v("port") ?? "") ?? 8123, name: name, pin: v("pin") ?? "", token: token)
+    }
+}
+
+/// HA's certificate is valid for its DuckDNS name, not for the LAN address the phone connects to. Check it for that
+/// name; failing that (an old iOS root store), accept only the exact certificate pinned at setup.
+final class HATrust: NSObject, URLSessionDelegate {
+    private let config: HAConfig
+    init(_ config: HAConfig) { self.config = config }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, config.name as CFString))
+        var ok = SecTrustEvaluateWithError(trust, nil)
+        if !ok, !config.pin.isEmpty, let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first {
+            let der = SecCertificateCopyData(leaf) as Data
+            ok = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined() == config.pin.lowercased()
+        }
+        completionHandler(ok ? .useCredential : .cancelAuthenticationChallenge, ok ? URLCredential(trust: trust) : nil)
+    }
+}
+
+/// The panel's only way to HA: a small allow-list of read and service calls, main frame only.
+final class HAHandler: NSObject, WKScriptMessageHandlerWithReply {
+    static let messageName = "phoneboxHA"
+    private static let allowed = try! NSRegularExpression(
+        pattern: #"^/api/(states(/[a-z_]+\.[a-z0-9_]+)?|template|media_player_proxy/media_player\.[a-z0-9_]+|services/(light|media_player|switch|scene|script|automation|input_boolean|input_datetime|input_number|input_select|input_text)/[a-z_]+)(\?[A-Za-z0-9=&_%.\-]*)?$"#
+    )
+    private var session: URLSession?
+    private var sessionConfig: HAConfig?
+
+    private func client(for config: HAConfig) -> URLSession {
+        if let session, sessionConfig == config { return session }
+        session?.invalidateAndCancel()
+        let made = URLSession(configuration: .ephemeral, delegate: HATrust(config), delegateQueue: nil)
+        session = made
+        sessionConfig = config
+        return made
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping (Any?, String?) -> Void
+    ) {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { replyHandler(nil, "denied"); return }
+        let config = HAStore.load()
+        if (body["op"] as? String) == "status" { replyHandler(["configured": config != nil], nil); return }
+        guard let config else { replyHandler(nil, "not-configured"); return }
+        guard let path = body["p"] as? String,
+              Self.allowed.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil,
+              let url = URL(string: "https://\(config.host):\(config.port)\(path)") else { replyHandler(nil, "bad-path"); return }
+
+        var request = URLRequest(url: url, timeoutInterval: 8)
+        request.httpMethod = (body["m"] as? String) == "POST" ? "POST" : "GET"
+        request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+        if let text = body["b"] as? String {
+            request.httpBody = Data(text.utf8)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let binary = (body["bin"] as? Bool) == true
+        client(for: config).dataTask(with: request) { data, response, error in
+            guard let http = response as? HTTPURLResponse, let data else {
+                replyHandler(nil, error?.localizedDescription ?? "no-response")
+                return
+            }
+            if binary {
+                replyHandler(["status": http.statusCode, "type": http.value(forHTTPHeaderField: "Content-Type") ?? "", "base64": data.base64EncodedString()], nil)
+            } else {
+                replyHandler(["status": http.statusCode, "body": String(decoding: data, as: UTF8.self)], nil)
+            }
+        }.resume()
+    }
+}
+
+/// The options sheet's Home Assistant section: set up by scanning the code the PC shows (the token never has to be typed).
+struct HASetupSection: View {
+    @State private var config = HAStore.load()
+    @State private var scanning = false
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            if let config {
+                Label("Connected to \(config.host)", systemImage: "house.fill")
+                Button("Scan a new setup code") { scanning = true }
+                Button("Remove Home Assistant", role: .destructive) {
+                    HAStore.remove()
+                    self.config = nil
+                }
+            } else {
+                Button { scanning = true } label: { Label("Set up from QR code", systemImage: "qrcode.viewfinder") }
+            }
+            if let message { Text(message).font(.caption).foregroundStyle(.orange) }
+        } header: {
+            Text("Home Assistant")
+        } footer: {
+            Text("Lights and media talk to Home Assistant directly on your network, so they keep working with the PC off. The access token is stored in the iOS Keychain and never reaches the panel page.")
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            QRScannerSheet(
+                onResult: { text in
+                    scanning = false
+                    if let parsed = HAStore.parse(text) {
+                        HAStore.save(parsed)
+                        config = parsed
+                        message = nil
+                    } else {
+                        message = "That QR code is not a Home Assistant setup code."
+                    }
+                },
+                onCancel: { scanning = false }
+            )
+        }
+    }
+}

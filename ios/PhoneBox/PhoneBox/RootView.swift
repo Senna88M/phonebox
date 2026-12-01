@@ -96,6 +96,7 @@ private struct ComputerOptionsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
+                HASetupSection()
                 Section {
                     ForEach(pairing.computers) { item in
                         Button {
