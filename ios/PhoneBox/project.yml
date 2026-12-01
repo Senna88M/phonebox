@@ -59,6 +59,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         # The panel is copied from the Android app's assets, outside this project directory.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     postBuildScripts:
       - name: Copy the PhoneBox web panel
         basedOnDependencyAnalysis: false

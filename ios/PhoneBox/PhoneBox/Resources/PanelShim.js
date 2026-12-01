@@ -153,3 +153,34 @@
   function start() { if (!add()) new MutationObserver(function (_, o) { if (add()) o.disconnect(); }).observe(document.documentElement, { childList: true, subtree: true }); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+// Eco mode: unplugged (or Low Power Mode) the panel does less. It never touches the brightness: that is left to the
+// owner's own Shortcuts. The native side calls __pbPower(charging, level, lowPower) when the power state changes.
+(function () {
+  'use strict';
+  var factor = function () {
+    return document.documentElement.classList.contains('pb-eco') && document.body && document.body.classList.contains('night') ? 8 : 1;
+  };
+  window.__pbPower = function (charging, level, low) {
+    document.documentElement.classList.toggle('pb-eco', !charging || !!low);
+    window.dispatchEvent(new CustomEvent('pb-power', { detail: { charging: charging, level: level, low: low } }));
+  };
+  // A timer under 5 s wakes the CPU each time; on the night screen, unplugged, those run 8 times slower.
+  var realSet = window.setInterval.bind(window), realClear = window.clearInterval.bind(window);
+  var later = window.setTimeout.bind(window), cancel = window.clearTimeout.bind(window);
+  var seq = 1e6, handles = {};
+  window.setInterval = function (fn, ms) {
+    if (typeof fn !== 'function' || !(ms < 5000)) return realSet.apply(null, arguments);
+    var args = Array.prototype.slice.call(arguments, 2), id = ++seq;
+    var run = function () {
+      handles[id] = later(function () {
+        try { fn.apply(null, args); } finally { if (handles[id] !== undefined) run(); }
+      }, Math.min(8000, ms * factor()));
+    };
+    run();
+    return id;
+  };
+  window.clearInterval = function (id) {
+    if (handles[id] !== undefined) { cancel(handles[id]); delete handles[id]; } else realClear(id);
+  };
+})();

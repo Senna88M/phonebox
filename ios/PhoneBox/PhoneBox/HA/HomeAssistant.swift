@@ -80,7 +80,7 @@ final class HATrust: NSObject, URLSessionDelegate {
 final class HAHandler: NSObject, WKScriptMessageHandlerWithReply {
     static let messageName = "phoneboxHA"
     private static let allowed = try! NSRegularExpression(
-        pattern: #"^/api/(states(/[a-z_]+\.[a-z0-9_]+)?|template|media_player_proxy/media_player\.[a-z0-9_]+|image_proxy/image\.[a-z0-9_]+|services/(light|media_player|climate|switch|scene|script|automation|input_boolean|input_datetime|input_number|input_select|input_text)/[a-z_]+)(\?[A-Za-z0-9=&_%.\-]*)?$"#
+        pattern: #"^/api/(states(/[a-z_]+\.[a-z0-9_]+)?|template|media_player_proxy/media_player\.[a-z0-9_]+|image_proxy/image\.[a-z0-9_]+|services/(light|media_player|climate|button|switch|scene|script|automation|input_boolean|input_datetime|input_number|input_select|input_text)/[a-z_]+)(\?[A-Za-z0-9=&_%.\-]*)?$"#
     )
     private var session: URLSession?
     private var sessionConfig: HAConfig?

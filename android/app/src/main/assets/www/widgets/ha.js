@@ -30,7 +30,7 @@ const TEMPLATE = `{% set ns = namespace(l=[], m=[], p=[]) %}`
   + `{{ {"l": ns.l, "m": ns.m, "p": dict(ns.p), "pu": state_attr('sensor.${PR}_${PRINTER.rt}','unit_of_measurement'), "pic": state_attr('${PRINTER_PIC}','entity_picture'),`
   + `"ac": {"s":states('${AC}'),"cur":state_attr('${AC}','current_temperature'),"set":state_attr('${AC}','temperature'),"min":state_attr('${AC}','min_temp'),"max":state_attr('${AC}','max_temp'),"step":state_attr('${AC}','target_temp_step'),"fan":state_attr('${AC}','fan_mode'),"fans":state_attr('${AC}','fan_modes'),"tgt":states('input_number.ac_target_temperature'),"auto":states('input_boolean.ac_auto'),"am":states('input_select.ac_auto_mode')} } | tojson }}`;
 
-const S = { l: [], m: [], p: {}, pu: null, pic: null, ac: null, ok: null, setup: null }; // ok: null = not asked yet
+const S = { l: [], m: [], p: {}, pu: null, pic: null, ac: null, ok: null, setup: null, err: '' }; // ok: null = not asked yet
 const subs = new Set();
 let timer = null, busy = false, holdUntil = 0;
 
@@ -45,18 +45,22 @@ async function poll() {
       if (r.status !== 200) throw new Error('HTTP ' + r.status);
       Object.assign(S, JSON.parse(r.body)); S.ok = true;
     }
-  } catch (_) { S.ok = false; }
+  } catch (e) { S.ok = false; S.err = String((e && e.message) || e || '').replace(/^Error:?\s*/, '').slice(0, 70); }
   busy = false;
   emit();
 }
 const kick = (ms = 350) => { holdUntil = 0; setTimeout(poll, ms); };
+// 2 s normally; unplugged 8 s, and once a minute on the night screen (see the eco mode in PanelShim.js)
+const pollMs = () => (document.documentElement.classList.contains('pb-eco') ? (document.body.classList.contains('night') ? 60_000 : 8000) : 2000);
+function schedule() { timer = setTimeout(async () => { await poll(); if (subs.size) schedule(); }, pollMs()); }
 function watch(fn) {
   subs.add(fn);
-  if (!timer) { timer = setInterval(poll, 2000); poll(); }
+  if (!timer) { poll(); schedule(); }
   fn();
-  return () => { subs.delete(fn); if (!subs.size) { clearInterval(timer); timer = null; } };
+  return () => { subs.delete(fn); if (!subs.size) { clearTimeout(timer); timer = null; } };
 }
-const note = (what) => (S.setup === false ? 'Set up Home Assistant:\nOptions › Home Assistant › scan the code' : S.ok === false ? 'Home Assistant not reachable\n(same Wi-Fi as the server?)' : what);
+window.addEventListener('pb-power', () => kick(0));
+const note = (what) => (S.setup === false ? 'Set up Home Assistant:\nOptions › Home Assistant › scan the code' : S.ok === false ? `Home Assistant not reachable\n${S.err || 'same Wi-Fi as the server?'}` : what);
 const hold = (ms = 1500) => { holdUntil = Date.now() + ms; };
 
 function throttled(fn, ms = 200) {
@@ -524,14 +528,36 @@ W.haac = {
   },
 };
 
+// ---------------------------------------------------------------- wake the PC (Wake-on-LAN sent by Home Assistant, so it works with the PC off)
+W.hawake = {
+  needs: [],
+  create(box) {
+    box.classList.add('ha-box');
+    const btn = h('button', 'deck-button ha-wake', '⏻  Wake PC');
+    const cap = h('small', 'deck-caption', 'Sent by Home Assistant');
+    box.append(h('div', 'w-title', 'PC'), btn, cap);
+    btn.onclick = async () => {
+      haptic(); btn.disabled = true;
+      const r = await svc('button', 'press', { entity_id: 'button.wake_pc' });
+      btn.textContent = r && r.status === 200 ? 'Magic packet sent' : 'Not sent';
+      setTimeout(() => { btn.textContent = '⏻  Wake PC'; btn.disabled = false; }, 4000);
+    };
+    const stop = watch(() => { const m = note(''); cap.textContent = m ? m.replace(/\n/g, ' ') : 'Sent by Home Assistant'; });
+    return { destroy: stop };
+  },
+};
+
 // The page these widgets live on, added after the pages designed on the PC so it also exists with the PC off.
 export function localPages() {
   if (!window.__phoneboxIOS) return [];
-  return [{
-    id: 'ha-home', title: 'Home control', icon: '💡', enabled: true, widgets: [
+  return [
+    { id: 'ha-home', title: 'Home control', icon: '💡', enabled: true, widgets: [
       { id: 'ha-group', type: 'hagroup', x: 0, y: 0, w: 12, h: 2, options: {} },
-      { id: 'ha-ac', type: 'haac', x: 0, y: 2, w: 12, h: 2, options: {} },
-      { id: 'ha-printer', type: 'haprinter', x: 0, y: 4, w: 12, h: 2, options: {} },
-    ],
-  }];
+      { id: 'ha-ac', type: 'haac', x: 0, y: 2, w: 12, h: 3, options: {} },
+      { id: 'ha-wake', type: 'hawake', x: 0, y: 5, w: 12, h: 1, options: {} },
+    ] },
+    { id: 'ha-printer', title: '3D printer', icon: '🖨️', enabled: true, widgets: [
+      { id: 'ha-printer-w', type: 'haprinter', x: 0, y: 0, w: 12, h: 4, options: {} },
+    ] },
+  ];
 }

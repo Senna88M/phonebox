@@ -39,6 +39,7 @@ struct PanelView: UIViewRepresentable {
         private var webView: WKWebView?
         private var loaded = false
         private var resumeObserver: NSObjectProtocol?
+        private var powerObservers: [NSObjectProtocol] = []
 
         init(
             computer: PairedComputer,
@@ -96,6 +97,7 @@ struct PanelView: UIViewRepresentable {
             webView.allowsLinkPreview = false
 
             self.webView = webView
+            startPower()
             usb.start()
             load(webView)
             return webView
@@ -110,6 +112,8 @@ struct PanelView: UIViewRepresentable {
 
         func shutdown() {
             if let resumeObserver { NotificationCenter.default.removeObserver(resumeObserver) }
+            powerObservers.forEach { NotificationCenter.default.removeObserver($0) }
+            powerObservers = []
             resumeObserver = nil
             usb.stop()
             client.invalidate()
@@ -138,6 +142,25 @@ struct PanelView: UIViewRepresentable {
             let data = (try? JSONSerialization.data(withJSONObject: Locale.preferredLanguages)) ?? Data("[]".utf8)
             return String(data: data, encoding: .utf8) ?? "[]"
         }
+
+        // The panel's eco mode: tell it when the phone is unplugged (and Low Power Mode), so it can do less.
+        private func pushPower() {
+            let d = UIDevice.current
+            let charging = d.batteryState == .charging || d.batteryState == .full
+            let level = d.batteryLevel < 0 ? -1 : Int(d.batteryLevel * 100)
+            let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+            webView?.evaluateJavaScript("window.__pbPower&&window.__pbPower(\(charging),\(level),\(low))")
+        }
+
+        private func startPower() {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            let names: [Notification.Name] = [UIDevice.batteryStateDidChangeNotification, UIDevice.batteryLevelDidChangeNotification, .NSProcessInfoPowerStateDidChange]
+            powerObservers = names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.pushPower() }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { pushPower() }
 
         func webView(
             _ webView: WKWebView,

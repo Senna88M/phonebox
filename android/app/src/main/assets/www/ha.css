@@ -65,3 +65,8 @@
 .ov-mini{position:absolute;left:0;top:0;transform-origin:0 0}
 .ov-mini *{pointer-events:none!important}
 .ov-tile{flex-direction:column}
+
+.ha-wake{flex:1;min-height:44px;font-size:15px;font-weight:700}
+.w-hawake{flex-direction:row;align-items:center}.w-hawake>.w-title{flex:none}.w-hawake>.deck-caption{flex:none;max-width:35%}
+/* eco mode (unplugged / Low Power Mode): no animations, no blur */
+html.pb-eco *,html.pb-eco *::before,html.pb-eco *::after{animation:none!important;transition:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
