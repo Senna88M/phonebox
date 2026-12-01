@@ -265,7 +265,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
             .Select(id => id switch
             {
                 "codex" => CodexSnapshot(now, external.FirstOrDefault(p => p.Id == id)),
-                "claude" => CodexBar.Select(_claude, external.FirstOrDefault(p => p.Id == id), now),
+                "claude" => WithContext(CodexBar.Select(_claude, external.FirstOrDefault(p => p.Id == id), now), now),
                 "grok" => GrokSelect(_grok, external.FirstOrDefault(p => p.Id == id), now),
                 _ => CodexBar.Select(_antigravity, external.FirstOrDefault(p => p.Id == id), now),
             })
@@ -275,6 +275,14 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
             .Select(p => CodexBar.Select(null, p, now))
             .OfType<QuotaProvider>();
         return core.Concat(_extraClaudeView).Concat(extra).Select(p => Rolled(p, now)).ToList();
+    }
+
+    /// <summary>The Claude card with a third ring: how full the active chat's context window is (see <see cref="ClaudeContext"/>).</summary>
+    private QuotaProvider? WithContext(QuotaProvider? p, long now)
+    {
+        if (p is null || p.Limits.Any(l => l.Label == "Context")) return p;
+        var ring = ClaudeContext.Read(now, config?.Get().Claude.ContextWindow ?? 0);
+        return ring is null ? p : p with { Limits = [.. p.Limits, ring] };
     }
 
     /// <summary>A window whose reset time has passed started over: the last reading (kept while the tool is not used) no longer applies.</summary>

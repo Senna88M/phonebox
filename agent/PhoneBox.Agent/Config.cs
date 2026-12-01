@@ -387,6 +387,9 @@ public sealed class UpdateConfig
 
 public sealed class ClaudeConfig
 {
+    /// <summary>The context window of your Claude Code model in tokens, for the Context ring in the Claude quota card.
+    /// 0 = automatic: 200,000, or 1,000,000 once a chat holds more than 200,000 (the chat log does not say which).</summary>
+    public long ContextWindow { get; set; }
     /// <summary>Show AI coding-agent permission prompts on the phone (needs an agent hook, see Settings › General).</summary>
     public bool PhoneApprovals { get; set; } = true;
     /// <summary>How long the phone may take before the coding agent asks in its normal UI instead.</summary>
