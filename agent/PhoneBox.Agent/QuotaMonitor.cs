@@ -664,6 +664,21 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         _claudeAwaitingToken = wait is not null;
         if (wait is not null)
         {
+            // Only Claude Desktop is used for chatting, so nothing runs Claude Code to renew its token. `claude -p /usage` is a free
+            // local command (see ClaudeCli): its numbers are the reading for now, and running it renews the token for the normal path.
+            if (wait.StartsWith("Token expired", StringComparison.Ordinal) || wait == RefusedMessage)
+            {
+                var cli = await ClaudeCli.ReadAsync(nowMs, ct);
+                if (cli is not null)
+                {
+                    _claude = new QuotaProvider("claude", "Claude", plan, cli, null, nowMs, null);
+                    SaveClaudeCache(_claude);
+                    _claudeAwaitingToken = false;
+                    _claudeCredsReadAt = 0;   // the token was renewed: read the file again on the next pass
+                    _claudeNextAt = nowMs;
+                    return;
+                }
+            }
             _claude = Keep(plan, wait);
             return;
         }
