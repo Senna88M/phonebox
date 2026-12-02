@@ -496,11 +496,12 @@ W.haac = {
     const modeBtns = { off: h('button', 'deck-button ha-mini', 'Off'), cool: h('button', 'deck-button ha-mini', 'Cool'), heat: h('button', 'deck-button ha-mini', 'Heat') };
     const auto = h('button', 'deck-button ha-sw', 'Auto');
     const tVal = h('span', 'deck-value', ''), tIn = slider();
+    const minus = h('button', 'deck-button ha-pm', '−'), plus = h('button', 'deck-button ha-pm', '+');
     const fans = h('div', 'ha-opts ha-fans');
     const msg = h('div', 'empty');
     const body = h('div', 'ha-ac', h('div', 'ha-head', h('div', 'ha-glab', cur, sub), auto),
       h('div', 'ha-opts', ...Object.values(modeBtns)),
-      h('div', 'ha-srow', h('small', 'deck-caption', 'Target'), tIn, tVal), fans);
+      h('div', 'ha-srow', h('small', 'deck-caption', 'Target'), minus, tIn, plus, tVal), fans);
     box.append(h('div', 'w-title', 'Airco'), body, msg);
     // the LG integration reports the AC only when asked: ask now and every minute while this card is on screen
     const ask = () => svc('homeassistant', 'update_entity', { entity_id: AC }).then(() => kick(1500));
@@ -510,6 +511,8 @@ W.haac = {
     const setTarget = throttled((v) => { svc('input_number', 'set_value', { entity_id: 'input_number.ac_target_temperature', value: +v }); if (a().auto !== 'on' && a().s !== 'off') svc('climate', 'set_temperature', { entity_id: AC, temperature: +v }); });
     tIn.oninput = () => { hold(2500); paint(tIn); tVal.textContent = (+tIn.value).toFixed(1) + '°'; setTarget(tIn.value); };
     tIn.onchange = () => kick(800);
+    const nudge = (d) => () => { hold(2500); tIn.value = Math.min(+tIn.max, Math.max(+tIn.min, (+tIn.value || 22) + d)); tIn.oninput(); kick(800); };
+    minus.onclick = nudge(-0.5); plus.onclick = nudge(0.5);
     modeBtns.off.onclick = () => { svc('input_boolean', 'turn_off', { entity_id: 'input_boolean.ac_auto' }); svc('climate', 'turn_off', { entity_id: AC }); kick(); };
     for (const m of ['cool', 'heat']) modeBtns[m].onclick = () => {
       svc('input_select', 'select_option', { entity_id: 'input_select.ac_auto_mode', option: m });
@@ -517,7 +520,7 @@ W.haac = {
       setTimeout(() => svc('climate', 'set_temperature', { entity_id: AC, temperature: +(a().tgt || 22) }), 1200);
       kick();
     };
-    auto.onclick = () => { svc('input_boolean', a().auto === 'on' ? 'turn_off' : 'turn_on', { entity_id: 'input_boolean.ac_auto' }); kick(); };
+    auto.onclick = () => { if (a().auto !== 'on') svc('input_select', 'select_option', { entity_id: 'input_select.ac_auto_mode', option: 'auto' }); svc('input_boolean', a().auto === 'on' ? 'turn_off' : 'turn_on', { entity_id: 'input_boolean.ac_auto' }); kick(); };
     const stop = watch(() => {
       const m = note(S.ac ? '' : '');
       msg.textContent = m; msg.hidden = !m;
