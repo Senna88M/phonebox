@@ -7,6 +7,38 @@ using Xunit;
 public class ConfigTests
 {
     [Fact]
+    public void UsbBatteryRemindersAreOptionalAndPublicWithoutPowerControls()
+    {
+        var old = Load("""{"charge":{"enabled":true,"min":35,"max":95,"entity":"switch.private_charger"}}""");
+        Assert.False(old.Charge.Reminders);
+        Assert.False(old.Charge.ReminderAutoDismiss);
+        Assert.True(old.Charge.Enabled);
+        Assert.Equal(35, old.Charge.Min);
+        Assert.Equal(95, old.Charge.Max);
+
+        var reminders = Load("""{"charge":{"reminders":true,"reminderAutoDismiss":true,"min":35,"max":95,"entity":"switch.private_charger"}}""");
+        var publicCharge = JsonSerializer.SerializeToElement(reminders.ToPublic(), ConfigStore.WriteOpts).GetProperty("charge");
+        Assert.False(publicCharge.GetProperty("enabled").GetBoolean());
+        Assert.True(publicCharge.GetProperty("reminders").GetBoolean());
+        Assert.True(publicCharge.GetProperty("reminderAutoDismiss").GetBoolean());
+        Assert.False(publicCharge.TryGetProperty("entity", out _));
+    }
+
+    [Theory]
+    [InlineData("""{"reminders":null,"reminderAutoDismiss":"true","min":35,"max":95}""", false, false)]
+    [InlineData("""{"reminders":{"value":true},"reminderAutoDismiss":true,"min":35,"max":95}""", false, true)]
+    [InlineData("""{"reminders":true,"reminderAutoDismiss":[true],"min":35,"max":95}""", true, false)]
+    public void InvalidReminderFlagsLeaveSavedConfigurationReadable(string charge, bool reminders, bool autoDismiss)
+    {
+        var config = Load($$$"""{"charge":{{{charge}}},"libreHardwareMonitorPort":18085}""");
+        Assert.Equal(reminders, config.Charge.Reminders);
+        Assert.Equal(autoDismiss, config.Charge.ReminderAutoDismiss);
+        Assert.Equal(35, config.Charge.Min);
+        Assert.Equal(95, config.Charge.Max);
+        Assert.Equal(18085, config.LibreHardwareMonitorPort);
+    }
+
+    [Fact]
     public void NullOrMissingSteamApiKeyKeepsStoredKeyButEmptyCanClearIt()
     {
         var proposed = JsonSerializer.Deserialize<AgentConfig>("{}", ConfigStore.ReadOpts)!;
@@ -253,6 +285,35 @@ public class ConfigTests
         Assert.Equal(30, Load("""{ "display": { "nightWhenUnreachable": true, "unreachableNightDelayMin": 999 } }""").Display.UnreachableNightDelayMin);
         Assert.Equal(1, Load("""{ "display": { "nightWhenUnreachable": true, "unreachableNightDelayMin": -5 } }""").Display.UnreachableNightDelayMin);
         Assert.True(Load("""{ "display": { "nightWhenUnreachable": true } }""").Display.NightWhenUnreachable);
+    }
+
+    [Fact]
+    public void NightFlashlightIsOffByDefaultAndKeepsOnlyKnownChoices()
+    {
+        var defaults = Load("{}").Night;
+        Assert.Equal("off", defaults.Torch);
+        Assert.Equal(5, defaults.TorchMin);
+        Assert.Equal("flash", Load("""{ "night": { "torch": " Flash " } }""").Night.Torch);
+        Assert.Equal("screen", Load("""{ "night": { "torch": "screen" } }""").Night.Torch);
+        Assert.Equal("off", Load("""{ "night": { "torch": "laser" } }""").Night.Torch);
+        Assert.Equal("off", Load("""{ "night": { "torch": null } }""").Night.Torch);
+        Assert.Equal(15, Load("""{ "night": { "torchMin": 15 } }""").Night.TorchMin);
+        Assert.Equal(5, Load("""{ "night": { "torchMin": 60 } }""").Night.TorchMin);
+    }
+
+    [Fact]
+    public void HandEditedFlashlightValuesOfTheWrongTypeKeepTheRestOfTheFile()
+    {
+        var c = Load("""{ "night": { "torch": 42, "torchMin": null, "start": "01:00" }, "lan": { "port": 9000 } }""");
+        Assert.Equal("off", c.Night.Torch);
+        Assert.Equal(5, c.Night.TorchMin);
+        Assert.Equal("01:00", c.Night.Start);
+        Assert.Equal(9000, c.Lan.Port);
+        Assert.Equal(5, Load("""{ "night": { "torchMin": "15" } }""").Night.TorchMin);
+        Assert.Equal(5, Load("""{ "night": { "torchMin": 2.5 } }""").Night.TorchMin);
+        Assert.Equal(1, Load("""{ "night": { "torchMin": 1.0 } }""").Night.TorchMin);
+        Assert.Equal(15, Load("""{ "night": { "torchMin": 1.5e1 } }""").Night.TorchMin);
+        Assert.Equal(5, Load("""{ "night": { "torchMin": 1e300 } }""").Night.TorchMin);
     }
 
     [Fact]

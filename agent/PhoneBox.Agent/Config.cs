@@ -142,7 +142,7 @@ public sealed class AgentConfig
         // names, what a rule reacts to and its action (the phone keeps a rule's page and, for the "night" action,
         // shows the night screen while the rule is active); what a rule matches on stays here
         rules = Rules.Select(r => new { r.Id, r.Name, r.Enabled, r.When, r.Then }),
-        charge = new { Charge.Enabled, Charge.Min, Charge.Max },
+        charge = new { Charge.Enabled, Charge.Min, Charge.Max, Charge.Reminders, Charge.ReminderAutoDismiss },
         // OpenCode prompts: how long the Allow always button waits before it can be pressed (it saves a pattern)
         opencode = new { OpenCode.AlwaysCountdownSec },
         // the WorkBuddy switches as booleans: the phone's self-check card follows them (the
@@ -242,6 +242,16 @@ public sealed class NightConfig
     public string Start { get; set; } = "00:30";
     public string End { get; set; } = "07:30";
     public double Brightness { get; set; } = 0.02;
+    /// <summary>
+    /// A flashlight icon on the night screen (#369): off, flash (the phone's camera flash, or the white screen when it
+    /// has none) or screen (white at full brightness).
+    /// </summary>
+    [JsonConverter(typeof(LenientStringJsonConverter))]
+    public string Torch { get; set; } = "off";
+    /// <summary>Minutes before the flashlight turns itself off: 1, 5 or 15.</summary>
+    [JsonConverter(typeof(TorchMinJsonConverter))]
+    public int TorchMin { get; set; } = 5;
+    public static readonly int[] TorchMinutes = [1, 5, 15];
 }
 
 /// <summary>The wallpaper's look; the picture itself is <see cref="WallpaperStore"/>'s.</summary>
@@ -651,11 +661,11 @@ public sealed class RuleConfig
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
-    /// <summary>session-waiting, session-busy, media-playing, process-running, app-in-front, mic-in-use, camera-in-use, obs-live, calendar-event, cpu-above, cpu-temp-above, phone-battery-temp-above, idle, time, push.</summary>
+    /// <summary>session-waiting, session-busy, media-playing, process-running, app-in-front, mic-in-use, camera-in-use, obs-live, calendar-event, calendar-soon, cpu-above, cpu-temp-above, phone-battery-temp-above, idle, time, push.</summary>
     public string When { get; set; } = "session-waiting";
     /// <summary>App / process names ("zoom|Teams"), a time window ("22:00-07:00") or a push key, depending on <see cref="When"/>.</summary>
     public string? Match { get; set; }
-    /// <summary>CPU percent, or idle minutes.</summary>
+    /// <summary>CPU percent, idle minutes, or the minutes before a calendar event starts.</summary>
     public double? Value { get; set; }
     /// <summary>goto, notify, push, shortcut or night (the phone shows its night screen while the rule is active).</summary>
     public string Then { get; set; } = "goto";
@@ -687,7 +697,7 @@ public sealed class RuleConfig
     public string? Op { get; set; }
     public string? Arg { get; set; }
 
-    public static readonly string[] Triggers = ["session-waiting", "session-busy", "media-playing", "process-running", "app-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event",
+    public static readonly string[] Triggers = ["session-waiting", "session-busy", "media-playing", "process-running", "app-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event", "calendar-soon",
         "cpu-above", "cpu-temp-above", "phone-battery-temp-above", "idle", "time", "push", "quota-above", "review-requested", "ci-failed", "battery-low", "ping-high", "always"];
     public static readonly string[] Actions = ["goto", "notify", "push", "shortcut", "night"];
 }
@@ -696,6 +706,10 @@ public sealed class RuleConfig
 public sealed class ChargeConfig
 {
     public bool Enabled { get; set; }
+    [JsonConverter(typeof(OptInBoolJsonConverter))]
+    public bool Reminders { get; set; }
+    [JsonConverter(typeof(OptInBoolJsonConverter))]
+    public bool ReminderAutoDismiss { get; set; }
     public int Min { get; set; } = 50;
     public int Max { get; set; } = 80;
     /// <summary>"ha" (a Home Assistant switch entity) or "shortcuts" (one shortcut for power on, one for off).</summary>
@@ -1121,6 +1135,8 @@ public sealed partial class ConfigStore(string path)
         if (string.IsNullOrWhiteSpace(c.Lan.Token)) c.Lan.Token = NewToken();
         if (string.IsNullOrWhiteSpace(c.Lan.WebhookToken)) c.Lan.WebhookToken = NewToken();
         c.Night.Brightness = Math.Clamp(c.Night.Brightness, 0.01, 1);
+        c.Night.Torch = c.Night.Torch?.Trim().ToLowerInvariant() switch { "flash" => "flash", "screen" => "screen", _ => "off" };
+        if (!NightConfig.TorchMinutes.Contains(c.Night.TorchMin)) c.Night.TorchMin = 5;
 
         c.Pages = NormalizePages(c.Pages, out var originalPageIds);
         // an exact match first; a reference with stray spaces around it still finds the page it names
@@ -1293,7 +1309,8 @@ public sealed partial class ConfigStore(string path)
             var unique = id;
             for (var i = 2; !ruleIds.Add(unique); i++) unique = $"{id}-{i}";
             r.Id = unique;
-            if (r.Value is { } v) r.Value = Math.Clamp(v, 0, r.When switch { "idle" => 1440, "ping-high" => 10000, _ => 100 });
+            if (r.Value is { } v) r.Value = r.When == "calendar-soon" ? RuleEngine.CalendarSoonMinutes(v)
+                : Math.Clamp(v, 0, r.When switch { "idle" => 1440, "ping-high" => 10000, _ => 100 });
             r.Level = r.Level is "ok" or "warn" or "error" ? r.Level : "info";
             r.Priority = Math.Clamp(r.Priority, 0, 9);
             r.ForSec = Math.Clamp(r.ForSec, 0, 3600);
@@ -1622,6 +1639,30 @@ internal sealed class LlamaSwapRefreshJsonConverter : JsonConverter<int>
         }
         reader.Skip();
         return LlamaSwapConfig.DefaultRefreshSeconds;
+    }
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
+}
+
+/// <summary>
+/// night.torchMin: a whole number is kept, also when written as 1.0 or 1e0 (Normalize keeps 1, 5 or 15 and makes
+/// anything else 5), and anything else (null, a string, a fraction) is the 5-minute default - never an exception that
+/// would cost the rest of the file.
+/// </summary>
+internal sealed class TorchMinJsonConverter : JsonConverter<int>
+{
+    public override bool HandleNull => true;
+
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            if (reader.TryGetInt32(out var n)) return n;
+            if (reader.TryGetDouble(out var d) && d == Math.Floor(d) && d is >= int.MinValue and <= int.MaxValue) return (int)d;
+            return 5;
+        }
+        reader.Skip();
+        return 5;
     }
 
     public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);

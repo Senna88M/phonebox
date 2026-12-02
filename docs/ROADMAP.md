@@ -112,10 +112,6 @@ people who proposed or prototyped something are credited in the [changelog](../C
   from the phone is a separate per-widget option, off by default and asking first, and the agent starts only an
   installed game's app id through Steam's URL handler.
 
-- **Phone flashlight from the night screen** ([#369](https://github.com/ersinkoc/phonebox/issues/369)): a torch icon,
-  off by default, that turns on the phone's flash through Android's `CameraManager.setTorchMode` (no camera
-  permission) or fills the screen with white at full brightness; it turns off with a tap, after a set time, or when
-  the app leaves the screen or the screen goes off.
 - **Named quota accounts through ai-usagebar** ([#371](https://github.com/ersinkoc/phonebox/issues/371)), after #351:
   an opt-in quota source, off by default, that runs `ai-usagebar usage --json` as a fixed command without a shell,
   with a timeout and an output cap, and shows accounts such as `claude@personal` and `claude@work` as separate cards.
@@ -183,9 +179,54 @@ people who proposed or prototyped something are credited in the [changelog](../C
   phone's own pages; quiet steps (no countdown, vibration or wake), skipped while touched, paused, on the night screen
   or while a rule holds a page.
 
+- **Phone notifications on the panel** ([#1011](https://github.com/ersinkoc/phonebox/issues/1011)): the phone's own
+  notifications in the panel's Notifications widget on the same phone, for any computer. Off by default, its own switch
+  apart from the Mac bridge, only the apps on the existing allow list ("All apps" doesn't widen it), never sent to the
+  agent or logged, kept only in the widget's existing list of 30 with its Clear button. A browser test and strings in
+  all 24 languages.
+- **Next alarm widget** ([#1003](https://github.com/ersinkoc/phonebox/issues/1003)): the phone's next alarm
+  (`AlarmManager.nextAlarmClock`: usually the Clock app's, but any app can set one) with day and an optional countdown, a tap opens the Clock app's alarms, a **+** its
+  new-alarm screen. Phone app only ("Only in the phone app" elsewhere), re-read every 15 s and when the panel shows
+  again; the alarm never leaves the phone. The one new permission is the normal `SET_ALARM`.
+- **Choosing the source in Media remote** ([#1043](https://github.com/ersinkoc/phonebox/issues/1043)): an option, off
+  by default, for a compact row of the players the Control Deck already lists; a tap only chooses, through the same
+  `control-player` choice as the Media sources widget, and a pinned `player` option wins. No new endpoint or request.
+- **Page change animations** ([#1044](https://github.com/ersinkoc/phonebox/issues/1044)): Slide (today's behaviour,
+  the default), Fade or Zoom for page changes no finger drags (dots, overview, keys, rules, idle return,
+  `/api/goto`), off with `prefers-reduced-motion`; built on #1029, so an animated change never counts as a touch. The
+  swipe dimming waits for a follow-up.
+- **An author guide for add-ons** ([#1057](https://github.com/ersinkoc/phonebox/issues/1057)): `docs/ADDONS.md` on
+  what an add-on can use today (push API, Pushed value and Custom HTML widgets, `PUT /api/settings`, MQTT), one checked
+  example, and what a README listing needs (license, platforms, what leaves the PC, settings it changes, removal
+  steps). A list of add-ons inside Settings waits for the plugin work in #40.
+- **Bambu Lab printers** ([#1064](https://github.com/ersinkoc/phonebox/issues/1064)): a read-only widget for up to four
+  printers on the local network (their own MQTT over TLS with the LAN access code, only the report topic and `pushall`):
+  state, progress, time left, finish time, layer and temperatures. Off by default, connected only while a widget is
+  shown or a Test runs in Settings, the certificate pinned on first use (a change is an error, never a silent re-pin),
+  and the phone never gets an address, serial or code.
+- **OpenCode Go plan quota** ([#1066](https://github.com/ersinkoc/phonebox/issues/1066)): a card with the paid Go plan's
+  5-hour, weekly and monthly windows from OpenCode's usage endpoint, on the Grok card's rails: off by default, asked
+  only while shown (at most every 5 minutes), the key read only from `OPENCODE_API_KEY`, `opencode.json` or `auth.json`
+  (no SQLite), never logged or sent to the phone. Zen, a balance with no limit, stays out.
+
 ## Open for a contributor
 
 Agreed in principle, not being built in-house. Say so on the issue before starting.
+
+- **Audio devices card** ([#1037](https://github.com/ersinkoc/phonebox/issues/1037)): one panel-only widget with an
+  Output and a Microphone section from the devices the agent already reports, reusing the rows and the default-device
+  switching of the existing audio widgets (switching stays Windows-only), with their existing options. The separate
+  widgets stay. A browser test and strings in all 24 languages.
+
+- **TSX symbols in Stocks** ([#1061](https://github.com/ersinkoc/phonebox/issues/1061)): Tencent's feed has no
+  Toronto quotes, so a second, keyless source whose terms allow this use, asked only for `tsx:` symbols on the
+  watchlist, with the same 15 s cache and limits, a PRIVACY.md row, and parsing tests from a saved response.
+
+- **CPU details** ([#1013](https://github.com/ersinkoc/phonebox/issues/1013)): a widget like GPU details for the
+  processor: load and per-core load, temperature, package power and the current clock, from the readers PhoneBox
+  already has (LibreHardwareMonitor on Windows, RAPL and sysfs on Linux, what macOS gives without root). Voltage only
+  where LibreHardwareMonitor reports it; a missing value is left out, not shown as 0. Read only while the widget is
+  shown, with tests for each reader and strings in all 24 languages.
 
 - **A larger pixel shift for OLED** ([#986](https://github.com/ersinkoc/phonebox/issues/986)): a "Pixel shift distance"
   of 2 px (default), 4 px or 8 px, the same 2-minute loop scaled to it, never past the page margins; the LCD option of
@@ -287,6 +328,16 @@ Agreed in principle, not being built in-house. Say so on the issue before starti
   thing after an Antigravity update.
 
 ## Waiting on a report
+
+- **The phone app stops after hours without the agent** ([#1035](https://github.com/ersinkoc/phonebox/issues/1035)):
+  Android killed it for too many open file descriptors. The panel now asks an unreachable agent less often, and it logs
+  its open descriptors by kind as the count climbs, and the last count after a restart. That log line tells which
+  kind leaks.
+
+- **Claude quota on an Enterprise plan** ([#1028](https://github.com/ersinkoc/phonebox/issues/1028)): Anthropic's
+  usage reply for an Enterprise sign-in has neither the `limits` list nor `five_hour` / `seven_day`, so the card says
+  the reply isn't recognized. The reply's key names and value types (no values) decide whether there are limits to
+  show or the card should say that the plan reports none.
 
 - **Where Claude Code 2.1.x keeps a claude.ai sign-in on macOS** ([#994](https://github.com/ersinkoc/phonebox/issues/994)):
   the plain Keychain item had no `claudeAiOauth` (the card now says so instead of disappearing). Its top-level key

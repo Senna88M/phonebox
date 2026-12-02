@@ -440,6 +440,31 @@
     ]
   },
   {
+    "type": "alarm",
+    "category": "Time",
+    "name": "Next alarm",
+    "icon": "⏰",
+    "desc": "The phone's next alarm (the one in the status bar), with a countdown; tap to open it in the app that set it, + to add an alarm. Phone app only.",
+    "w": 4,
+    "h": 2,
+    "minW": 2,
+    "minH": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title (empty = Next alarm)",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "countdown",
+        "label": "Show the time left",
+        "type": "bool",
+        "default": true
+      }
+    ]
+  },
+  {
     "type": "water-intake",
     "category": "Time",
     "name": "Water intake",
@@ -1380,6 +1405,12 @@
       {
         "key": "text",
         "label": "Show message text",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "key": "toast",
+        "label": "Toast for new mentions and messages",
         "type": "bool",
         "default": false
       }

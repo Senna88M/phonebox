@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+## 0.10.8 — 2026-12-02
+
+- Docker widget: with both Docker and Podman installed, Podman's containers show again. The agent asked `docker`
+  first and moved on to `podman` only when `docker ps` failed, so a running Docker with no containers hid every
+  rootless Podman one, without an error. When the first command finds none, the other is asked too, and used for start /
+  stop / restart when it has some (#1074, report by [jara505](https://github.com/jara505)).
+- Night screen flashlight: a **Flashlight on the night screen** option (off by default, under Night mode) puts a small
+  icon under the night clock that lights the phone's flash, or a white screen at full brightness on a phone without
+  one. It goes out after 1, 5 or 15 minutes, on a tap anywhere, when the night screen ends or when the app leaves the
+  screen; no camera permission is needed (#369, #1073, [baraamoh18](https://github.com/baraamoh18)).
+- Calendar widget: ‹ and › next to the month's name show the previous and next months; tapping the name, or a minute
+  without a touch, goes back to the current one (#1071, [kaozteamx](https://github.com/kaozteamx)).
+
+## 0.10.7 — 2026-12-02
+
+- Night mode in a dark room: the night screen now comes on when the room goes dark quickly. A light sensor reports only
+  when the light changes, and the panel passed a reading on at most every 0.7 s (a small change every 10 s), dropping
+  the rest; when the light fell fast, the last reading (0 lux) was dropped and none came after it, so the panel never
+  saw the room go dark. The latest held-back reading is now sent once its time comes, and the same goes for the light
+  coming back (#1063, report by [amirabasalinaghi](https://github.com/amirabasalinaghi)).
+
+## 0.10.6 — 2026-12-02
+
+- Agent memory: reading Codex sessions no longer takes gigabytes. On its first look at a rollout written in the last
+  three hours (at every start, whether or not a sessions widget is shown), the agent held the whole file several times
+  over; a 44 MB rollout cost 356 MB. It now reads a block at a time and parses only the lines with a counter, so the same
+  file costs a few megabytes, and a single record over 4 MB (base instructions, tool output) is skipped unread. The agent
+  also uses the workstation garbage collector instead of the server one, which kept a heap for each core (#1048, report
+  by [BrannMojLop](https://github.com/BrannMojLop)).
+- Antigravity, Linux: a signed-in `agy` is read again. Its sign-in lives in the Secret Service, which `agy` skips in a
+  session marked as remote over SSH, and the agent marked every run that way outside Windows, so the card said to sign
+  in. The agent now asks the Secret Service over D-Bus whether an unlocked item for `agy` is there (its presence only,
+  never the secret) and then runs `agy` as it is, as on Windows since #910 (#1049, report by
+  [h-amirabadi](https://github.com/h-amirabadi)).
+- Now playing: a volume drag that ends on the value it began on no longer leaves the slider held. Until the app
+  restarted, the slider stopped following the computer's volume and no swipe wrapped from the last page to the first;
+  the drag now also ends when the finger lifts (#1054, [usr577](https://github.com/usr577)).
+- Battery care: a USB battery reminder also waits while the permission prompt or a session's details are open, and is
+  no longer dismissed unseen behind them (#1050, [OtosanX](https://github.com/OtosanX)).
+
+## 0.10.5 — 2026-12-01
+
+- Android: while the computer can't be reached, the panel asks for it less often. Its live connection waits 2, 4, 8,
+  16 and then 30 s between attempts instead of 2 s, and its fallback poll waits 2, 4, 8 and then 10 s instead of 1 s;
+  both go back to normal on the first answer (the live connection also when you come back to the app). The app also
+  logs its open file descriptors by kind (socket, pipe, memory and so on; counts only, never a name) each time the
+  count passes 1000 and every 500 after, and after a restart it logs how the previous run ended and its last count, in
+  `adb logcat -s PhoneBox`. This is for a phone that Android stopped for holding too many file descriptors after hours
+  with the computer off; the cause is not found yet (#1035, report by [zmftl](https://github.com/zmftl)). Pairing now
+  also closes its connection when the code is refused or the certificate is wrong.
+- macOS: the agent no longer stops for good when the Wi-Fi drops. While an adapter went away or came back, reading
+  the network interfaces for the network meter threw, and that one failed reading stopped the whole agent; it is now
+  skipped (the meter keeps its last value, `agent.log` says so once with the exception's type) and read again a
+  second later. Should a background service still fail, the agent names it in `agent.log` with the exception's type
+  and stack trace, and exits with code 70 instead of 0, so the launchd agent and the systemd service start it again
+  (#1008, report by [sellonify](https://github.com/sellonify)).
+- Calendars: an event's time zone is now found whichever way the feed names it. Outlook and Exchange feeds name zones
+  the Windows way (`Eastern Standard Time`), Google and Apple feeds the IANA way (`America/New_York`), and the agent
+  only knew its own system's kind: on macOS and Linux an Outlook event, and on Windows a Google or Apple event in a
+  named zone, showed at its wall-clock time in your zone instead of being converted. A table from the Unicode CLDR
+  maps one kind to the other (#1040, report by [cdiazmo](https://github.com/cdiazmo)).
 - Home Assistant dashboard: an open dashboard no longer loads again every few minutes, nor when the phone turns upright
   or back. With a `.local` address the agent asked Windows for any address of the name, which often answered with its
   IPv6 addresses alone; the IPv4 address to try then came and went, and each change built the panel's pages again. The
@@ -9,15 +70,47 @@
   try without the pages being built again. When the pages are built again anyway (turning the phone, another page or
   language), the open dashboard moves to the matching widget on the new pages instead of loading and signing in again (with none there, it is closed); a WebView older than
   Chromium 133 loads it again, as before (#965, [dancho12](https://github.com/dancho12)).
+- Idle return: a swipe that starts on a Custom HTML widget no longer starts the "Back to Home" countdown on arrival.
+  Its touch stays inside the widget's frame, so the panel never saw it; a page change the panel did not make itself
+  now counts as a touch, and so does a tap inside a Custom HTML widget while its page is on screen (it only restarts
+  the idle timer). Switches by rules, webhooks or the idle return itself still leave the timer alone (#1015, report by
+  [Juyn](https://github.com/Juyn)).
 - macOS, AI quotas: the Claude card no longer disappears when Claude Code's Keychain item holds no claude.ai sign-in
   (only MCP sign-ins, say); it says so, and `agent.log` names once what the item holds, by its top-level key names
   and never a value. The token is still only read, never refreshed (#994, report by
   [lucahenke](https://github.com/lucahenke)).
+- AI quotas: the Claude card no longer disappears for up to three minutes after an agent restart when the last
+  reading (`claude-quota.json`) is missing or unusable while the previous run's schedule still says to wait. The card
+  stays with "Checking Claude usage; next check at HH:mm" until then, and still no request goes to Anthropic before
+  that time (#1012, report by [doguknm](https://github.com/doguknm)).
 - Settings: a grouped index of every setting beside one open setting, at `#s/<area>/<setting>` (Back and bookmarks
   work), each closed entry showing its state (secrets never, only "On" / "Off" or an allowed value such as the
   weather city) and a filter over names and values. The six old section addresses, the landing page and the single
   Save are unchanged, and a save or a language change keeps your place (#967, #996,
   [Pacoaldev](https://github.com/Pacoaldev)).
+- Next alarm widget (Time, phone app only): the phone's next alarm, the one in the status bar, with today, tomorrow or
+  the weekday and an optional countdown. A tap opens it in the app that set it (or the Clock app's alarm list), and +
+  opens the Clock app's new-alarm screen. The alarm is read on the phone, every 15 s and when the panel comes back, and
+  never sent to the computer; the only new permission is `SET_ALARM`, which the Clock intents need (#1003, #1036,
+  [Akram-Atassi](https://github.com/Akram-Atassi)).
+- Panel: the app opens on the home page (the device's own from **Settings › Phones**, else the one in **Page
+  switching**) instead of always on the first page. A layout that changes while the app runs keeps the page showing,
+  as before, and goes to the home page only when that page is gone (#1017, report by
+  [muditdua](https://github.com/muditdua)).
+- Slack widget: a **Toast for new mentions and messages** option (off by default) shows one toast per new unread
+  item, naming the sender and the conversation only, never the text. Items already there when the option is turned on
+  count as seen, and two or more new items make one summary toast (#949, #954,
+  [Captain-Sangam](https://github.com/Captain-Sangam)).
+- Rules: a **calendar event starts in N minutes** condition (10 by default, 1–120, optionally matched by title), true
+  from N minutes before the start until the start; all-day events don't count, and a `notify` rule fires at most once per
+  event (its cooldown still applies), also when windows overlap (#982, #995, [Varucard](https://github.com/Varucard)).
+- Simplified Chinese: machine-translated strings rewritten and the terms made consistent across the panel and the
+  settings (#1010, [markyu92](https://github.com/markyu92)).
+- Battery care: **USB battery reminders** (off by default) for panels charged over a USB cable without a smart plug.
+  At the upper limit the panel asks you to unplug, at the lower limit to plug in again, with **Snooze for 15 minutes**,
+  **Mute until next USB connection** and an optional three-second auto-dismiss. They arm only on a panel connected over
+  USB, stay quiet while automatic switching is on, and wait while the night screen or dimming is showing. Nothing new
+  leaves the phone (#653, #1045, [OtosanX](https://github.com/OtosanX)).
 
 ## 0.10.4 — 2026-11-30
 
