@@ -199,11 +199,17 @@ private struct ScreenSection: View {
 /// "Hey Jarvis": the microphone streams to Home Assistant's Jarvis pipeline while the phone charges.
 private struct VoiceSection: View {
     @AppStorage("heyJarvis") private var hey = false
+    @AppStorage("voiceLang") private var lang = "en"
 
     var body: some View {
         Section {
             Toggle("Hey Jarvis (while charging)", isOn: $hey)
                 .onChange(of: hey) { _ in NotificationCenter.default.post(name: .phoneboxVoiceChanged, object: nil) }
+            Picker("Voice language", selection: $lang) {
+                Text("English").tag("en")
+                Text("Nederlands").tag("nl")
+            }
+            .pickerStyle(.segmented)
         } header: {
             Text("Voice")
         } footer: {

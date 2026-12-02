@@ -78,6 +78,7 @@ html.pb-eco *,html.pb-eco *::before,html.pb-eco *::after{animation:none!importan
 /* PC screen viewer */
 .pbs{position:fixed;inset:0;z-index:80;background:#000}
 .pbs-frame{border:0;width:100%;height:100%;background:#000}
+.pbs-note{position:absolute;left:0;right:0;top:38%;padding:0 28px;text-align:center;color:#cbd5e1;font-size:14px;pointer-events:none}
 .pbs-x,.pbs-safari{transition:opacity .25s}
 .pbs.pbs-hide .pbs-x,.pbs.pbs-hide .pbs-safari{opacity:0;pointer-events:none}
 .pbs-x{position:absolute;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.55);color:#fff;font-size:15px;opacity:.7}

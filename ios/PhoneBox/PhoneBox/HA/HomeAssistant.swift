@@ -15,6 +15,10 @@ struct HAConfig: Codable, Equatable {
     var alt: [String]? = nil  // other addresses of the same Home Assistant (Tailscale), tried when the first does not answer
 }
 
+extension Notification.Name {
+    static let phoneboxHAChanged = Notification.Name("phoneboxHAChanged")
+}
+
 enum HAStore {
     private static let service = "net.oxog.phonebox.ios"
     private static let account = "home-assistant"
@@ -156,41 +160,60 @@ final class HAHandler: NSObject, WKScriptMessageHandlerWithReply {
 /// The options sheet's Home Assistant section: set up by scanning the code the PC shows (the token never has to be typed).
 struct HASetupSection: View {
     @State private var config = HAStore.load()
-    @State private var scanning = false
     @State private var message: String?
 
     var body: some View {
         Section {
             if let config {
                 Label("Connected to \(config.host)", systemImage: "house.fill")
-                Button("Scan a new setup code") { scanning = true }
+                Button("Scan a new setup code") { presentScanner() }
+                Button("Paste a setup link") { paste() }
                 Button("Remove Home Assistant", role: .destructive) {
                     HAStore.remove()
                     self.config = nil
                 }
             } else {
-                Button { scanning = true } label: { Label("Set up from QR code", systemImage: "qrcode.viewfinder") }
+                Button { presentScanner() } label: { Label("Set up from QR code", systemImage: "qrcode.viewfinder") }
+                Button("Paste a setup link") { paste() }
             }
             if let message { Text(message).font(.caption).foregroundStyle(.orange) }
         } header: {
             Text("Home Assistant")
         } footer: {
-            Text("Lights and media talk to Home Assistant directly on your network, so they keep working with the PC off. The access token is stored in the iOS Keychain and never reaches the panel page.")
+            Text("Lights and media talk to Home Assistant directly on your network (or over Tailscale), so they keep working with the PC off. The access token is stored in the iOS Keychain and never reaches the panel page. You can also point the iPhone's own Camera app at the setup QR: it opens PhoneBox and sets this up.")
         }
-        .fullScreenCover(isPresented: $scanning) {
-            QRScannerSheet(
-                onResult: { text in
-                    scanning = false
-                    if let parsed = HAStore.parse(text) {
-                        HAStore.save(parsed)
-                        config = parsed
-                        message = nil
-                    } else {
-                        message = "That QR code is not a Home Assistant setup code."
-                    }
-                },
-                onCancel: { scanning = false }
-            )
+        .onReceive(NotificationCenter.default.publisher(for: .phoneboxHAChanged)) { _ in config = HAStore.load(); message = nil }
+    }
+
+    @discardableResult
+    private func apply(_ text: String) -> Bool {
+        if let parsed = HAStore.parse(text) {
+            HAStore.save(parsed)
+            config = parsed
+            message = nil
+            return true
         }
+        message = "That is not a Home Assistant setup code."
+        return false
+    }
+
+    private func paste() {
+        guard let text = UIPasteboard.general.string, !text.isEmpty else { message = "Nothing to paste: copy the setup link first."; return }
+        apply(text)
+    }
+
+    /// The scanner is presented from UIKit, on top of whatever is showing: a cover attached to a row of this form was torn down
+    /// at once on newer iOS, so the camera closed the moment it opened.
+    private func presentScanner() {
+        guard var top = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        var host: UIHostingController<QRScannerSheet>!
+        let sheet = QRScannerSheet(
+            onResult: { text in host.dismiss(animated: true) { apply(text) } },
+            onCancel: { host.dismiss(animated: true) }
+        )
+        host = UIHostingController(rootView: sheet)
+        host.modalPresentationStyle = .fullScreen
+        top.present(host, animated: true)
     }
 }

@@ -51,6 +51,11 @@ targets:
         PBHAFallbackHosts: 100.88.230.11  # Home Assistant's Tailscale address: used when the home-network address does not answer
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true  # the PC screen viewer (http://<pc>:8790) is shown in a frame, also over Tailscale
+        CFBundleURLTypes:
+          - CFBundleURLName: net.oxog.phonebox.ha
+            CFBundleURLSchemes:
+              - phoneboxha
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.oxog.phonebox.ios

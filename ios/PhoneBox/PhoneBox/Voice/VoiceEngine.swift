@@ -37,6 +37,28 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     private var conversationAt = Date.distantPast
     private var continueNext = false         // the assistant asked something: listen again without the wake word
     private var lastReply = ""
+    private var pipelines: [(name: String, id: String)] = []
+    private var preferredPipeline: String?
+    private var activeLang = VoiceEngine.language()
+
+    /// "en" (the Jarvis EN pipeline) or "nl" (the Dutch Jarvis pipeline), from the Voice settings.
+    static func language() -> String { UserDefaults.standard.string(forKey: "voiceLang") == "nl" ? "nl" : "en" }
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.activeLang != Self.language() else { return }
+            self.activeLang = Self.language()
+            self.conversationId = nil  // a thread in the other language would confuse the agent
+            self.continueNext = false
+            if self.authed { self.pickPipeline(); self.restartRun() }
+        }
+    }
+
+    private func pickPipeline() {
+        let want = activeLang == "nl" ? "Jarvis" : "Jarvis EN"
+        pipelineId = pipelines.first { $0.name == want }?.id ?? preferredPipeline
+    }
 
     // MARK: control (main thread)
 
@@ -175,8 +197,10 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         case "result":
             if (o["id"] as? Int) == listId {
                 let result = o["result"] as? [String: Any]
-                let pipelines = result?["pipelines"] as? [[String: Any]] ?? []
-                pipelineId = (pipelines.first { ($0["name"] as? String) == "Jarvis EN" }?["id"] as? String) ?? (result?["preferred_pipeline"] as? String)
+                let list = result?["pipelines"] as? [[String: Any]] ?? []
+                pipelines = list.compactMap { p in (p["name"] as? String).flatMap { n in (p["id"] as? String).map { (n, $0) } } }
+                preferredPipeline = result?["preferred_pipeline"] as? String
+                pickPipeline()
                 restartRun()
             } else if (o["id"] as? Int) == runId, (o["success"] as? Bool) == false {
                 let message = ((o["error"] as? [String: Any])?["message"] as? String) ?? "the voice pipeline refused"
@@ -226,6 +250,14 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         case "stt-end":
             let text = ((data["stt_output"] as? [String: Any])?["text"] as? String) ?? ""
             lock.lock(); handlerId = nil; lock.unlock() // the request is heard: stop sending audio
+            if Self.isEcho(text, of: lastReply) { // the microphone heard Jarvis's own voice: not a request, end this run
+                send(["id": nextIdValue(), "type": "unsubscribe_events", "subscription": runId])
+                runActive = false
+                continueNext = false
+                emit(["type": "idle"])
+                DispatchQueue.main.async { [weak self] in self?.afterRun() }
+                return
+            }
             emit(["type": "transcript", "text": text])
         case "intent-start":
             emit(["type": "thinking"])
@@ -346,7 +378,11 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         speaking = false
         player = nil
         emit(["type": "idle"])
-        if runAfterSpeech { runAfterSpeech = false; afterRun() }
+        if runAfterSpeech {
+            runAfterSpeech = false
+            // the speaker's tail and the room's echo last a moment: listening at once would transcribe the reply
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.afterRun() }
+        }
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -355,6 +391,17 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
 
     private func emit(_ event: [String: Any]) {
         DispatchQueue.main.async { self.onEvent?(event) }
+    }
+
+    /// True when `text` is (a long enough piece of) what Jarvis just said.
+    static func isEcho(_ text: String, of reply: String) -> Bool {
+        func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init) }
+        let t = words(text), r = words(reply)
+        guard t.count >= 4, !r.isEmpty else { return false }
+        let joinedT = " " + t.joined(separator: " ") + " ", joinedR = " " + r.joined(separator: " ") + " "
+        if joinedR.contains(joinedT) { return true } // a piece of the reply, word for word
+        let common = Set(t).intersection(Set(r)).count
+        return Double(common) / Double(Set(t).count) >= 0.85 && t.count >= 6
     }
 }
 

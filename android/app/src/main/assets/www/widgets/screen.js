@@ -23,11 +23,14 @@ async function pickUrl() {
 
 function openScreen() {
   const frame = h('iframe', 'pbs-frame');
-  pickUrl().then((u) => { frame.src = u; });
+  const note = h('div', 'pbs-note', 'Connecting to the PC screen…');
+  const failed = () => { note.textContent = 'Cannot reach the PC screen. Is the PC on? On the iPhone check Settings › PhoneBox › Local Network, and that Wi-Fi or Tailscale is connected.'; };
+  frame.addEventListener('load', () => note.remove());
+  pickUrl().then((u) => { frame.src = u; setTimeout(() => { if (note.isConnected) failed(); }, 6000); });
   const x = h('button', 'pbs-x', '✕');
   x.setAttribute('aria-label', 'Close PC screen');
   const safari = h('button', 'pbs-safari', 'Open in Safari');
-  const el = h('div', 'pbs', frame, x, safari);
+  const el = h('div', 'pbs', frame, note, x, safari);
   document.body.append(el);
   const close = () => { window.removeEventListener('message', onMsg); frame.src = 'about:blank'; el.remove(); };
   const onMsg = (e) => {
