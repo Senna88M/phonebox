@@ -280,7 +280,9 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     /// <summary>The Claude card with a third ring: how full the active chat's context window is (see <see cref="ClaudeContext"/>).</summary>
     private QuotaProvider? WithContext(QuotaProvider? p, long now)
     {
-        if (p is null || p.Limits.Any(l => l.Label == "Context")) return p;
+        // the real chats belong to the real sign-in only (tests use their own credentials file and cache)
+        if (p is null || CredentialsPath != DefaultCredentialsPath || ClaudeCachePath != Path.Combine(AppPaths.LocalDir, "claude-quota.json")
+            || p.Limits.Any(l => l.Label == "Context")) return p;
         var ring = ClaudeContext.Read(now, config?.Get().Claude.ContextWindow ?? 0);
         return ring is null ? p : p with { Limits = [.. p.Limits, ring] };
     }
@@ -666,7 +668,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
         {
             // Only Claude Desktop is used for chatting, so nothing runs Claude Code to renew its token. `claude -p /usage` is a free
             // local command (see ClaudeCli): its numbers are the reading for now, and running it renews the token for the normal path.
-            if (wait.StartsWith("Token expired", StringComparison.Ordinal) || wait == RefusedMessage)
+            if (CredentialsPath == DefaultCredentialsPath && (wait.StartsWith("Token expired", StringComparison.Ordinal) || wait == RefusedMessage))  // not for the files tests point at
             {
                 var cli = await ClaudeCli.ReadAsync(nowMs, ct);
                 if (cli is not null)

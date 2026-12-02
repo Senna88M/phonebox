@@ -200,6 +200,8 @@ private struct ScreenSection: View {
 private struct VoiceSection: View {
     @AppStorage("heyJarvis") private var hey = false
     @AppStorage("voiceLang") private var lang = "en"
+    @AppStorage("voiceFollowUp") private var followUp = true
+    @AppStorage("voiceBarge") private var barge = true
 
     var body: some View {
         Section {
@@ -210,6 +212,8 @@ private struct VoiceSection: View {
                 Text("Nederlands").tag("nl")
             }
             .pickerStyle(.segmented)
+            Toggle("Keep listening after a reply", isOn: $followUp)
+            Toggle("Talk over Jarvis to interrupt", isOn: $barge)
         } header: {
             Text("Voice")
         } footer: {

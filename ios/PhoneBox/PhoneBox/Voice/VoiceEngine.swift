@@ -34,6 +34,23 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     private var retry: DispatchWorkItem?
     private var lastLevel: CFTimeInterval = 0
     private var agcGain = 1.0  // automatic gain (audio thread only): the phone's microphone is quiet at arm's length
+
+    // Talking over Jarvis and listening on after a reply
+    private let speechNode = AVAudioPlayerNode()  // Jarvis's voice plays through the engine that records, so iOS can cancel its echo
+    private var speechAttached = false
+    private var speechToken = 0
+    private var vpTried = false
+    private var bargeAvailable = false            // echo cancellation (voice processing) is on
+    private var speakingFlag = false              // `speaking`, readable by the audio thread (guarded by `lock`)
+    private var loudSeconds = 0.0                 // audio thread only: how long the microphone has been loud while Jarvis speaks
+    private var recentAudio: [Data] = []          // guarded by `lock`: the last ~0.8 s, sent as a lead-in when the user talks over Jarvis
+    private var recentSamples = 0
+    private var pendingPreroll: [Data] = []       // guarded by `lock`
+    private var heardSpeech = false               // guarded by `lock`: the user has started talking in this run
+    private var followUpWindow = 0.0              // seconds to wait for speech in the next run (0: wait for the wake word)
+    private var gotRequest = false                // this run heard a request: keep listening after the reply
+
+    private static func flag(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     private var conversationId: String?     // the thread of the last request: a follow-up within 45 s continues it
     private var conversationAt = Date.distantPast
     private var continueNext = false         // the assistant asked something: listen again without the wake word
@@ -227,7 +244,39 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         var message: [String: Any] = ["id": runId, "type": "assist_pipeline/run", "start_stage": mode == .wake ? "wake_word" : "stt", "end_stage": "tts", "input": input]
         if let p = pipelineId { message["pipeline"] = p }
         if let c = conversationId, Date().timeIntervalSince(conversationAt) < 45 { message["conversation_id"] = c }
+        windowForRun = followUpWindow
+        followUpWindow = 0
+        lock.lock(); heardSpeech = false; lock.unlock()
         send(message)
+    }
+
+    private var windowForRun = 0.0
+
+    /// A follow-up run that nobody spoke in: stop listening and go back to waiting for "hey Jarvis".
+    private func followUpTimeout(run expected: Int) {
+        lock.lock(); let heard = heardSpeech; lock.unlock()
+        guard runId == expected, runActive, !heard, !speaking else { return }
+        send(["id": nextIdValue(), "type": "unsubscribe_events", "subscription": runId])
+        runActive = false
+        lock.lock(); handlerId = nil; lock.unlock()
+        pttPending = false
+        continueNext = false
+        gotRequest = false
+        emit(["type": "idle"])
+        afterRun()
+    }
+
+    /// The user talked over Jarvis: stop the voice and listen at once, with the last moments of audio as a lead-in.
+    private func bargeIn() {
+        guard speaking, bargeAvailable, Self.flag("voiceBarge") else { return }
+        lock.lock(); pendingPreroll = recentAudio; recentAudio = []; recentSamples = 0; lock.unlock()
+        stopSpeech()
+        continueNext = false
+        conversationAt = Date()
+        pttPending = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        emit(["type": "listening"])
+        if authed { restartRun() } else { reconcile() }
     }
 
     private func handleEvent(_ event: [String: Any]) {
@@ -239,6 +288,10 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
             if let id = runner?["stt_binary_handler_id"] as? Int, id >= 0, id < 256 {
                 lock.lock(); handlerId = UInt8(id); lock.unlock()
                 startMic()
+                if windowForRun > 0 {
+                    let expected = runId
+                    DispatchQueue.main.asyncAfter(deadline: .now() + windowForRun) { [weak self] in self?.followUpTimeout(run: expected) }
+                }
             }
             emit(["type": mode == .ptt ? "listening" : "idle"])
         case "wake_word-end":
@@ -259,6 +312,7 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
                 DispatchQueue.main.async { [weak self] in self?.afterRun() }
                 return
             }
+            if !text.trimmingCharacters(in: .whitespaces).isEmpty { gotRequest = true }
             emit(["type": "transcript", "text": text])
         case "intent-start":
             emit(["type": "thinking"])
@@ -287,9 +341,15 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     }
 
     private func afterRun() {
-        if continueNext { // the reply was a question: listen for the answer at once
-            continueNext = false
+        // after a question, or after any request while "keep listening" is on, listen for the answer or the next request at once
+        // (a few seconds; if nobody speaks the run is dropped and the wake word is waited for again)
+        let listenOn = continueNext || (gotRequest && Self.flag("voiceFollowUp"))
+        let window = continueNext ? 12.0 : 7.0
+        continueNext = false
+        gotRequest = false
+        if listenOn {
             pttPending = true
+            followUpWindow = window
             reconcile()
             if ws != nil, authed { emit(["type": "listening"]); restartRun(); return }
         }
@@ -310,10 +370,21 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
         try? session.setActive(true)
         let input = audio.inputNode
-        let inFormat = input.outputFormat(forBus: 0)
-        guard inFormat.sampleRate > 0,
-              let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
-              let conv = AVAudioConverter(from: inFormat, to: outFormat) else {
+        if !vpTried {  // echo cancellation: lets the microphone hear the user while Jarvis speaks through the speaker
+            vpTried = true
+            do { try input.setVoiceProcessingEnabled(true); bargeAvailable = true } catch { bargeAvailable = false }
+        }
+        var inFormat = input.outputFormat(forBus: 0)
+        var made = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)
+        var made2 = made.flatMap { AVAudioConverter(from: inFormat, to: $0) }
+        if made2 == nil, bargeAvailable { // this phone's voice-processing format cannot be converted: do without it
+            try? input.setVoiceProcessingEnabled(false)
+            bargeAvailable = false
+            inFormat = input.outputFormat(forBus: 0)
+            made = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)
+            made2 = made.flatMap { AVAudioConverter(from: inFormat, to: $0) }
+        }
+        guard inFormat.sampleRate > 0, let outFormat = made, let conv = made2 else {
             emit(["type": "error", "message": "no microphone"])
             return
         }
@@ -321,8 +392,8 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         agcGain = 1.0
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
             guard let self, let conv = self.converter else { return }
-            self.lock.lock(); let handler = self.handlerId; self.lock.unlock()
-            guard let handler else { return }
+            self.lock.lock(); let handler = self.handlerId; let speakingNow = self.speakingFlag; self.lock.unlock()
+            guard handler != nil || (speakingNow && self.bargeAvailable) else { return }
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * 16000 / inFormat.sampleRate) + 32
             guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: capacity) else { return }
             var consumed = false
@@ -348,9 +419,27 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
                 let g = Float(self.agcGain)
                 for i in 0..<n { channel[0][i] = Int16(max(-32768, min(32767, Float(channel[0][i]) * g))) }
             }
-            var data = Data([handler])
-            data.append(Data(bytes: channel[0], count: Int(out.frameLength) * 2))
-            self.ws?.send(.data(data)) { _ in }
+            let chunk = Data(bytes: channel[0], count: n * 2)
+            if let handler {
+                if level > 0.02 { self.lock.lock(); self.heardSpeech = true; self.lock.unlock() }
+                self.lock.lock(); let lead = self.pendingPreroll; self.pendingPreroll = []; self.lock.unlock()
+                for piece in lead { var d = Data([handler]); d.append(piece); self.ws?.send(.data(d)) { _ in } }
+                var data = Data([handler])
+                data.append(chunk)
+                self.ws?.send(.data(data)) { _ in }
+            } else {
+                // Jarvis is speaking: keep the last moments, and notice when the user talks over him
+                let secs = Double(n) / 16000.0
+                self.lock.lock()
+                self.recentAudio.append(chunk); self.recentSamples += n
+                while self.recentSamples > 12800, self.recentAudio.count > 1 { self.recentSamples -= self.recentAudio.removeFirst().count / 2 }
+                self.lock.unlock()
+                self.loudSeconds = level > 0.035 ? self.loudSeconds + secs : max(0, self.loudSeconds - secs)
+                if self.loudSeconds > 0.3 {
+                    self.loudSeconds = 0
+                    DispatchQueue.main.async { [weak self] in self?.bargeIn() }
+                }
+            }
         }
         tapInstalled = true
         audio.prepare()
@@ -361,14 +450,18 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
 
     private func speak(_ path: String) {
         guard let cfg = HAStore.load(), let url = URL(string: path.hasPrefix("http") ? path : "https://\(currentHost.isEmpty ? cfg.host : currentHost):\(cfg.port)\(path)") else { return }
-        speaking = true
+        setSpeaking(true)
+        let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
         var request = URLRequest(url: url)
         request.setValue("Bearer \(cfg.token)", forHTTPHeaderField: "Authorization")
         let s = session ?? URLSession(configuration: .ephemeral, delegate: HATrust(cfg), delegateQueue: nil)
         s.dataTask(with: request) { [weak self] data, _, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
-                guard let data, let player = try? AVAudioPlayer(data: data) else { self.speechDone(); return }
+                guard self.speaking else { return } // stopped (talked over, or the mic button) while it was downloading
+                guard let data else { self.speechDone(); return }
+                if self.bargeAvailable, Self.flag("voiceBarge"), self.playThroughEngine(data, ext: ext) { self.emit(["type": "speaking"]); return }
+                guard let player = try? AVAudioPlayer(data: data) else { self.speechDone(); return }
                 self.player = player
                 player.delegate = self
                 self.emit(["type": "speaking"])
@@ -377,15 +470,39 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
         }.resume()
     }
 
+    private func setSpeaking(_ on: Bool) {
+        speaking = on
+        lock.lock(); speakingFlag = on; lock.unlock()
+    }
+
+    /// Plays Jarvis's reply through the audio engine that also records (so the echo is cancelled). False: use the plain player.
+    private func playThroughEngine(_ data: Data, ext: String) -> Bool {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("jarvis-reply.\(ext)")
+        guard (try? data.write(to: file)) != nil, let audioFile = try? AVAudioFile(forReading: file) else { return false }
+        if !audio.isRunning { audio.prepare(); do { try audio.start() } catch { return false } }
+        if !speechAttached { audio.attach(speechNode); speechAttached = true }
+        audio.disconnectNodeOutput(speechNode)
+        audio.connect(speechNode, to: audio.mainMixerNode, format: audioFile.processingFormat)
+        speechToken += 1
+        let token = speechToken
+        speechNode.scheduleFile(audioFile, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async { guard let self, self.speechToken == token, self.speaking else { return }; self.speechDone() }
+        }
+        speechNode.play()
+        return true
+    }
+
     private func stopSpeech() {
+        speechToken += 1
+        if speechAttached { speechNode.stop() }
         player?.stop()
         player = nil
-        speaking = false
+        setSpeaking(false)
         runAfterSpeech = false
     }
 
     private func speechDone() {
-        speaking = false
+        setSpeaking(false)
         player = nil
         emit(["type": "idle"])
         if runAfterSpeech {
