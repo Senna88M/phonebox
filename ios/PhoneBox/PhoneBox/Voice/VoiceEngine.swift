@@ -33,6 +33,7 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var retry: DispatchWorkItem?
     private var lastLevel: CFTimeInterval = 0
+    private var agcGain = 1.0  // automatic gain (audio thread only): the phone's microphone is quiet at arm's length
     private var conversationId: String?     // the thread of the last request: a follow-up within 45 s continues it
     private var conversationAt = Date.distantPast
     private var continueNext = false         // the assistant asked something: listen again without the wake word
@@ -317,6 +318,7 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
             return
         }
         converter = conv
+        agcGain = 1.0
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
             guard let self, let conv = self.converter else { return }
             self.lock.lock(); let handler = self.handlerId; self.lock.unlock()
@@ -337,7 +339,15 @@ final class VoiceEngine: NSObject, AVAudioPlayerDelegate {
             let n = Int(out.frameLength)
             for i in 0..<n { let v = Double(channel[0][i]) / 32768.0; sum += v * v }
             let now = CACurrentMediaTime()
-            if now - self.lastLevel > 0.09 { self.lastLevel = now; self.emit(["type": "level", "v": (sum / Double(max(n, 1))).squareRoot()]) }
+            let level = (sum / Double(max(n, 1))).squareRoot()
+            if now - self.lastLevel > 0.09 { self.lastLevel = now; self.emit(["type": "level", "v": level]) }
+            // Automatic gain: bring speech to a steady level (about -23 dBFS) before it is sent, up to 12x. Only audible sound moves the
+            // gain, so a quiet room is not turned into hiss; the wake word and the speech recogniser both do better with a clear signal.
+            if level > 0.004 { self.agcGain += (min(12.0, max(1.0, 0.07 / level)) - self.agcGain) * 0.2 } else { self.agcGain += (1.0 - self.agcGain) * 0.02 }
+            if self.agcGain > 1.05 {
+                let g = Float(self.agcGain)
+                for i in 0..<n { channel[0][i] = Int16(max(-32768, min(32767, Float(channel[0][i]) * g))) }
+            }
             var data = Data([handler])
             data.append(Data(bytes: channel[0], count: Int(out.frameLength) * 2))
             self.ws?.send(.data(data)) { _ in }
