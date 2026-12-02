@@ -8,7 +8,7 @@
 .ha-sw{min-height:32px;padding:5px 14px;font-size:13px;font-weight:650}
 .ha-sw[aria-pressed=true],.ha-mini[aria-pressed=true]{border-color:var(--accent,#60a5fa);background:#60a5fa25}
 .ha-line{display:flex;justify-content:space-between;align-items:baseline;margin-top:2px}
-.ha-srow{display:grid;grid-template-columns:48px 34px 1fr 34px 44px;align-items:center;gap:6px;min-width:0}
+.ha-srow{display:grid;grid-template-columns:64px 1fr 44px;align-items:center;gap:6px;min-width:0}
 .ha-srow[hidden]{display:none}
 .ha-srow .deck-caption{font-size:11px;white-space:nowrap}
 .ha-srow .deck-value{text-align:right;font-size:13px}
@@ -126,5 +126,6 @@ body.night .siri-mic{display:none}
 .ha-sw{min-height:28px;padding:3px 12px;font-size:12px}
 .ha-mini{min-height:32px;padding:4px 10px;font-size:12px}
 @container (max-height: 250px){ .ha-actemp{font-size:26px} .ha-ac{overflow-y:auto} }
+.ha-srow.ha-trow{grid-template-columns:48px 34px 1fr 34px 44px}
 .ha-pm{min-height:30px;min-width:34px;padding:0;font-size:18px;line-height:1}
 @container (max-height: 170px){ .ha-glab small{display:none} }

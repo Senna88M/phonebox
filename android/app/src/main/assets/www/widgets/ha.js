@@ -501,7 +501,7 @@ W.haac = {
     const msg = h('div', 'empty');
     const body = h('div', 'ha-ac', h('div', 'ha-head', h('div', 'ha-glab', cur, sub), auto),
       h('div', 'ha-opts', ...Object.values(modeBtns)),
-      h('div', 'ha-srow', h('small', 'deck-caption', 'Target'), minus, tIn, plus, tVal), fans);
+      h('div', 'ha-srow ha-trow', h('small', 'deck-caption', 'Target'), minus, tIn, plus, tVal), fans);
     box.append(h('div', 'w-title', 'Airco'), body, msg);
     // the LG integration reports the AC only when asked: ask now and every minute while this card is on screen
     const ask = () => svc('homeassistant', 'update_entity', { entity_id: AC }).then(() => kick(1500));
